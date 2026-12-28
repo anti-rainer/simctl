@@ -14,9 +14,9 @@
 
 ### 1. eSIM 管理（纯 Rust GSMA SGP.22 LPA）
 - 读取 eUICC 芯片信息（EID、SGP.22 版本、固件版本、剩余 NVRAM、默认 SM-DP+）。
-- **一键热切卡（无需重启）**：触发 `EnableProfile` + STK Refresh，切卡时自动停止旧卡 IMS、清理 `wan2`，驻网后自动热恢复原厂短信服务并按新卡 IMSI 重启 VoLTE/VoWiFi。
-- 支持停用、删除、修改备注名、待处理通知上报与清理。
-- **纯 Rust HTTPS 在线写卡**：直接输入 `LPA:1$<SM-DP+>$<MatchingID>` 下载写入新配置（内置纯 Rust `tokio-rustls` + `rustls-rustcrypto`）。
+- **一键热切卡（无需重启、0ms 实时刷新）**：完整支持 ISO-7816 `SW=91XX`（`910B` STK Refresh），切卡成功瞬间前端实时刷新状态，自动停止旧卡 IMS、清理 `wan2`，驻网后自动热恢复原厂短信服务并按新卡 IMSI 重启 VoLTE/VoWiFi。
+- **待处理通知增强**：支持单条上报、**「一键上报全部」**（跨境 TLS/网络抖动自动重试 1 次），以及针对已停服 SM-DP+ 的 **「仅移除」** 强制清理。
+- 支持停用、删除、修改备注名，以及 **纯 Rust HTTPS 在线写卡**（直接输入 `LPA:1$<SM-DP+>$<MatchingID>` 下载写入新配置，内置 `tokio-rustls` + `rustls-rustcrypto`）。
 
 ### 2. 蜂窝网络与运营商管理
 - 实时显示**当前运营商中文名与 PLMN**、信号强度百分比（RSRP / RSRQ）、小区 TAC / Cell ID、漫游状态、**`wan1` 实时上下行网速与累计流量**。
@@ -34,8 +34,12 @@
 - **智能验证码提取**：自动识别 4~8 位数字验证码，一键复制。
 - **内置纯 Rust HTTPS 多渠道转发**：支持 **飞书机器人、Bark、Telegram Bot、企业微信、钉钉、PushPlus、自定义 Webhook**，内置一键测试推送。
 
-### 5. Wi-Fi 6 热点与系统工具
-- 完整管理 U10S 的 `AIC8800` Wi-Fi 6 热点（开关、SSID、密码、WPA2/开放、信道、最大人数、隐藏 SSID、802.11ax 开关）及实时 DHCP/ARP 客户端列表。
+### 5. Wi-Fi 6 热点、Wi-Fi 中继（STA+AP）与系统工具
+- **Wi-Fi 中继（并发 `wlan0-vxd`）**：
+  - 支持扫描附近 2.4GHz Wi-Fi（支持中文/特殊字符 SSID 自动解码，空闲时不常驻 `wpa_supplicant` 零内存占用、不中断本机 `wlan0` 热点）。
+  - 一键连接上级 Wi-Fi（自动派生合法 MAC、`wpa_supplicant` + `udhcpc` 获取 IP + `iptables` NAT 转发），支持 **「优先走 Wi-Fi 中继上网」**（默认路由切到 `wlan0-vxd`、蜂窝 `wan1` 退为 metric 20 自动热备，**支持零蜂窝流量跑 VoWiFi**）。
+  - 内置 `192.168.0.x` 同网段冲突提醒、配置持久化与开机自动重连、一键断开恢复蜂窝路由。
+- **AIC8800 Wi-Fi 6 热点管理**：开关、SSID、密码、WPA2/开放、信道、最大人数、隐藏 SSID、802.11ax 开关及实时 DHCP/ARP 客户端列表。
 - 实时读取 `UPM6910` 电池电量/电压、24MB RAM + zram 内存占用。
 - 内置 **AT 调试控制台** 与设备重启，完全替代第三方 `:9090` 的 `atweb`（并兼容原厂后台 `:9090/at.html` 跳转入口）。
 
@@ -102,7 +106,7 @@ cargo run -- --demo --listen 127.0.0.1:9090
 - [`src/system.rs`](src/system.rs) — 运营商扫描切换、LTE 锁频、APN、DNS、实时网速与电池遥测
 - [`src/sms.rs`](src/sms.rs) — 统一短信收发、验证码提取、PDU 编码、SysV `0x1009` 热恢复
 - [`src/notify.rs`](src/notify.rs) — 纯 Rust HTTPS 多渠道短信转发
-- [`src/wifi.rs`](src/wifi.rs) — `nv` + `hostapd.conf` + `udhcpd.leases` Wi-Fi 6 管理
+- [`src/wifi.rs`](src/wifi.rs) — `nv` + `hostapd.conf` + `udhcpd.leases` Wi-Fi 6 热点与 `wlan0-vxd` 中继管理
 - [`src/ims.rs`](src/ims.rs) — `u10s-ims` VoLTE/VoWiFi 生命周期管理
 - [`web/index.html`](web/index.html) — 单文件内嵌 SimAdmin 风格无滚动条侧栏 Web App
 - [`ims-engine/`](ims-engine) — 纯 C 双模 VoLTE + VoWiFi 引擎源码

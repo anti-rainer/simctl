@@ -10,11 +10,12 @@ Ultra-lightweight **Rust + Axum** eSIM (GSMA SGP.22), cellular operator/band/APN
 
 ## Features
 
-- **eSIM (GSMA SGP.22 LPA)**: Pure-Rust chip inspection (EID, NVRAM, firmware), hot profile switch (STK Refresh, zero reboot, automatic VoLTE reload), disable/delete/rename, notification reporting, and live HTTPS SM-DP+ profile download (`LPA:1$...`).
+- **eSIM (GSMA SGP.22 LPA)**: Pure-Rust chip inspection (EID, NVRAM, firmware), zero-reboot hot profile switching (ISO-7816 `SW=91XX` STK Refresh + instant UI refresh + automatic VoLTE/SMS reload), disable/delete/rename, **one-click batch notification reporting** with automatic retry & force-remove for dead SM-DP+ servers, and live HTTPS SM-DP+ profile download (`LPA:1$...`).
 - **Cellular & Operators**: Current operator (PLMN → Carrier name), `AT+COPS=?` nearby operator scan & manual/auto switching, visual LTE band locking (`AT+ZLTEBAND`), primary data APN (`AT+CGDCONT`), upstream DNS (`dnsmasq` hot reload), live `wan1` RX/TX speed & data/flight-mode quick switches.
 - **Pure-Software Cellular VoLTE + VoWiFi (`ims-engine/`)**: Brings native cellular VoLTE SMS (dedicated `cid=2` / `APN=ims` `wan2` IPv6 + user-space `SOCK_RAW IPPROTO_ESP` Gm IPsec) and automatic VoWiFi ePDG fallback to stock U10S firmware without kernel IPsec modules.
 - **SMS + OTP + Multi-Channel HTTPS Forwarding**: Unified IMS/modem inbox & sender (auto GSM-7 / UCS-2), automatic 4–8 digit OTP extraction with one-click copy, stock `zte_mifi` SysV (`0x1009`) hot SMS re-init, and built-in pure-Rust HTTPS forwarding to **Feishu/Lark, Bark, Telegram, WeCom, DingTalk, PushPlus, and custom Webhooks**.
-- **Wi-Fi 6 & System Tools**: `AIC8800` / `hostapd` configuration, live DHCP/ARP clients, UPM6910 battery voltage/capacity, RAM/zram monitor, and built-in AT debug console.
+- **Wi-Fi 6 Hotspot & STA+AP Repeater (`wlan0-vxd`)**: `AIC8800` / `hostapd` AP configuration, live DHCP/ARP clients, plus **concurrent Wi-Fi Repeater (STA+AP)** with nearby 2.4 GHz AP scanning (UTF-8 SSID decoding), `wpa_supplicant` + `udhcpc` + `iptables` NAT, Wi-Fi-first routing with cellular `wan1` failover (**enabling zero-cellular VoWiFi**), subnet-conflict detection, and persistent boot auto-reconnect.
+- **System Tools**: `UPM6910` battery voltage/capacity, RAM/zram monitor, one-click TCP 512 KB buffer tuning, and built-in AT debug console.
 
 ## One-Click Install on ZTE U10S
 
@@ -64,7 +65,7 @@ cargo run -- --demo --listen 127.0.0.1:9090
 - [`src/system.rs`](src/system.rs) — Operator scan/switch, LTE band lock, APN, DNS, live traffic & battery telemetry
 - [`src/sms.rs`](src/sms.rs) — Unified IMS/modem SMS, OTP extraction, GSM-7/UCS-2 PDU encoder, SysV `0x1009` hot re-init
 - [`src/notify.rs`](src/notify.rs) — Pure-Rust HTTPS multi-channel SMS forwarder
-- [`src/wifi.rs`](src/wifi.rs) — `nv` + `hostapd.conf` + `udhcpd.leases` Wi-Fi 6 manager
+- [`src/wifi.rs`](src/wifi.rs) — `nv` + `hostapd.conf` + `udhcpd.leases` Wi-Fi 6 AP & `wlan0-vxd` STA+AP repeater manager
 - [`src/ims.rs`](src/ims.rs) — `u10s-ims` VoLTE/VoWiFi lifecycle controller
 - [`web/index.html`](web/index.html) — Self-contained SimAdmin-style zero-scrollbar sidebar SPA
 - [`ims-engine/`](ims-engine) — Pure-C VoLTE + VoWiFi dual-mode IMS daemon source
