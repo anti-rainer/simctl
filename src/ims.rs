@@ -128,10 +128,13 @@ pub fn read_status(cfg: &Config) -> ImsStatus {
 }
 
 pub fn stop_daemon(cfg: &Config) {
-    if let (Some(pid), _) = find_ims_process() {
+    let pids = find_ims_pids();
+    for &pid in &pids {
         let _ = Command::new("kill").arg(pid.to_string()).status();
+    }
+    if !pids.is_empty() {
         std::thread::sleep(std::time::Duration::from_millis(400));
-        if find_ims_process().0.is_some() {
+        for pid in find_ims_pids() {
             let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
         }
     }
@@ -206,28 +209,58 @@ pub fn apply_and_restart(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus,
     Ok(read_status(cfg))
 }
 
-fn find_ims_process() -> (Option<u32>, u64) {
+fn is_ims_cmdline(cmdline: &str) -> bool {
+    let argv0 = cmdline.split('\0').next().unwrap_or("");
+    let base = argv0.rsplit('/').next().unwrap_or(argv0);
+    base == "u10s-ims" || base == "u10s-vowifi"
+}
+
+fn find_ims_pids() -> Vec<u32> {
+    let self_pid = std::process::id();
     let entries = match fs::read_dir("/proc") {
         Ok(e) => e,
-        Err(_) => return (None, 0),
+        Err(_) => return Vec::new(),
     };
+    let mut pids = Vec::new();
     for ent in entries.flatten() {
         let name = ent.file_name();
         let s = name.to_string_lossy();
         let pid: u32 = match s.parse() {
-            Ok(p) => p,
-            Err(_) => continue,
+            Ok(p) if p != self_pid => p,
+            _ => continue,
         };
         let cmdline = match fs::read_to_string(format!("/proc/{}/cmdline", pid)) {
             Ok(c) => c,
             Err(_) => continue,
         };
-        if cmdline.contains("u10s-ims") || cmdline.contains("u10s-vowifi") {
-            let rss = read_vm_rss_kb(pid);
-            return (Some(pid), rss);
+        if is_ims_cmdline(&cmdline) {
+            pids.push(pid);
         }
     }
+    pids
+}
+
+fn find_ims_process() -> (Option<u32>, u64) {
+    if let Some(&pid) = find_ims_pids().first() {
+        let rss = read_vm_rss_kb(pid);
+        return (Some(pid), rss);
+    }
     (None, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_ims_cmdline;
+
+    #[test]
+    fn match_only_ims_argv0() {
+        assert!(is_ims_cmdline("/zfota/u10s-ims\0--mode\0auto\0"));
+        assert!(is_ims_cmdline("u10s-vowifi\0--daemon\0"));
+        // Must NEVER match simctl launched with `--ims-bin /zfota/u10s-ims`!
+        assert!(!is_ims_cmdline(
+            "/zfota/simctl\0--listen\00.0.0.0:9090\0--ims-bin\0/zfota/u10s-ims\0--daemon\0"
+        ));
+    }
 }
 
 pub fn read_vm_rss_kb(pid: u32) -> u64 {
