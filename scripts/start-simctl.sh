@@ -7,11 +7,11 @@ AT_DEV="${SIMCTL_AT:-/dev/rpm2}"
 IMS_AT="${SIMCTL_IMS_AT:-/dev/rpm1}"
 
 # Wait briefly on cold boot until modem rpmsg channels & network are initialized
+# Note: BusyBox ash on ZTE U10S disables $((arith)) math expansion, so use a static loop.
 if [ "${SIMCTL_NOW:-0}" != "1" ]; then
-    i=0
-    while [ ! -c "$AT_DEV" ] && [ $i -lt 30 ]; do
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        [ -c "$AT_DEV" ] && break
         sleep 1
-        i=$((i + 1))
     done
     sleep 6
 fi
