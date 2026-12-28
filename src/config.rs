@@ -1,0 +1,59 @@
+use std::sync::{Arc, Mutex};
+
+use crate::at::AtClient;
+use crate::demo::DemoState;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub listen: String,
+    pub at_dev: String,
+    pub ims_at_dev: String,
+    pub ims_bin: String,
+    pub ims_status_path: String,
+    pub ims_log_path: String,
+    pub ims_sms_log_path: String,
+    pub ims_outbox_path: String,
+    pub ims_config_path: String,
+    pub sent_sms_log_path: String,
+    pub hostapd_conf_path: String,
+    pub udhcpd_leases_path: String,
+    pub demo: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            listen: "0.0.0.0:9090".into(),
+            at_dev: "/dev/rpm2".into(),
+            ims_at_dev: "/dev/rpm1".into(),
+            ims_bin: "/zfota/u10s-ims".into(),
+            ims_status_path: "/tmp/vowifi_status.json".into(),
+            ims_log_path: "/tmp/u10s-ims.log".into(),
+            ims_sms_log_path: "/mnt/userdata/vowifi_sms.log".into(),
+            ims_outbox_path: "/tmp/u10s-ims.outbox".into(),
+            ims_config_path: "/mnt/userdata/simctl_ims.json".into(),
+            sent_sms_log_path: "/mnt/userdata/simctl_sent.log".into(),
+            hostapd_conf_path: "/etc_rw/wifi/hostapd.conf".into(),
+            udhcpd_leases_path: "/etc_rw/udhcpd.leases".into(),
+            demo: false,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub cfg: Arc<Config>,
+    pub at: Arc<AtClient>,
+    pub demo: Arc<Mutex<DemoState>>,
+}
+
+impl AppState {
+    pub fn new(cfg: Config) -> Self {
+        let at = Arc::new(AtClient::new(cfg.at_dev.clone()));
+        Self {
+            cfg: Arc::new(cfg),
+            at,
+            demo: Arc::new(Mutex::new(DemoState::new())),
+        }
+    }
+}

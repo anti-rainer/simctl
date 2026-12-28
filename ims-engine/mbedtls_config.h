@@ -1,0 +1,15 @@
+#ifndef U10S_MBEDTLS_CONFIG_H
+#define U10S_MBEDTLS_CONFIG_H
+
+#define MBEDTLS_AES_C
+#define MBEDTLS_CIPHER_MODE_CBC
+#define MBEDTLS_SHA1_C
+#define MBEDTLS_SHA256_C
+#define MBEDTLS_MD5_C
+#define MBEDTLS_BIGNUM_C
+#define MBEDTLS_BASE64_C
+#define MBEDTLS_PLATFORM_C
+#define MBEDTLS_NO_PLATFORM_ENTROPY
+
+#include "mbedtls/check_config.h"
+#endif

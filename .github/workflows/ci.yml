@@ -1,0 +1,53 @@
+name: CI & U10S ARMv7 Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked || cargo test
+
+  build-u10s:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-musleabi
+      - name: Install Zig & cargo-zigbuild
+        run: |
+          pip install ziglang cargo-zigbuild
+          python3 -m ziglang version
+      - name: Build simctl (Rust Axum static ARMv7 soft-float)
+        env:
+          RUSTFLAGS: "-C target-feature=-vfp2,-vfp3,-neon"
+        run: |
+          mkdir -p dist
+          cargo zigbuild --release --target armv7-unknown-linux-musleabi
+          cp target/armv7-unknown-linux-musleabi/release/simctl dist/simctl-armv7-musleabi
+          ls -lh dist/simctl-armv7-musleabi
+      - name: Build u10s-ims (Pure-C VoLTE + VoWiFi static ARMv7 soft-float)
+        run: |
+          git clone --depth 1 --branch v2.28.9 https://github.com/Mbed-TLS/mbedtls.git /tmp/mbedtls
+          python3 -m ziglang cc -target arm-linux-musleabi -mcpu=generic+v7a+soft_float -Os -static -s \
+            -Wall -Wextra -DMBEDTLS_CONFIG_FILE='"mbedtls_config.h"' \
+            -Iims-engine -I/tmp/mbedtls/include \
+            ims-engine/main.c ims-engine/u10s_at.c ims-engine/ike_esp.c \
+            ims-engine/sms_pdu.c ims-engine/sip_ims.c \
+            /tmp/mbedtls/library/aes.c /tmp/mbedtls/library/sha1.c \
+            /tmp/mbedtls/library/sha256.c /tmp/mbedtls/library/md5.c \
+            /tmp/mbedtls/library/bignum.c /tmp/mbedtls/library/base64.c \
+            /tmp/mbedtls/library/platform_util.c /tmp/mbedtls/library/constant_time.c \
+            -o dist/u10s-ims-armv7-musleabi
+          ls -lh dist/u10s-ims-armv7-musleabi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simctl-u10s-armv7
+          path: dist/*
