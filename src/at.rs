@@ -4,11 +4,25 @@
 //! read with `select()` timeouts so `zx29_rpmsg` can never block in D-state.
 
 use std::ffi::CString;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 pub struct AtClient {
     dev_path: String,
     lock: Mutex<()>,
+}
+
+/// Exclusive lock guard over `AtClient` so multi-step APDU sessions
+/// (`AT+CCHO` -> `AT+CSIM` -> `AT+CCHC`) never interleave with background RF polling.
+pub struct AtSession<'a> {
+    client: &'a AtClient,
+    _guard: MutexGuard<'a, ()>,
+}
+
+impl<'a> AtSession<'a> {
+    pub fn exec(&self, cmd: &str, timeout_ms: i32) -> Result<String, String> {
+        self.client.exec_raw(cmd, None, timeout_ms)
+    }
 }
 
 impl AtClient {
@@ -17,6 +31,15 @@ impl AtClient {
             dev_path,
             lock: Mutex::new(()),
         }
+    }
+
+    /// Acquire exclusive session lock across multiple AT commands.
+    pub fn session(&self) -> Result<AtSession<'_>, String> {
+        let guard = self.lock.lock().map_err(|_| "AT mutex poisoned".to_string())?;
+        Ok(AtSession {
+            client: self,
+            _guard: guard,
+        })
     }
 
     /// Send a single AT command and read until `OK`, `ERROR`, or timeout.
@@ -45,10 +68,31 @@ impl AtClient {
     ) -> Result<String, String> {
         let cpath = CString::new(self.dev_path.as_str())
             .map_err(|_| "Invalid AT device path".to_string())?;
-        let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR | libc::O_NOCTTY) };
-        if fd < 0 {
+
+        // Retry open() on transient EPERM/EBUSY/EAGAIN (zx29_rpmsg exclusive channel
+        // briefly returns EPERM while closing or during SIM STK REFRESH).
+        let mut fd = -1;
+        let mut last_err = None;
+        for attempt in 0..20 {
+            fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR | libc::O_NOCTTY) };
+            if fd >= 0 {
+                break;
+            }
             let err = std::io::Error::last_os_error();
-            return Err(format!("open({}) failed: {}", self.dev_path, err));
+            let raw = err.raw_os_error().unwrap_or(0);
+            last_err = Some(err);
+            if matches!(raw, libc::EPERM | libc::EBUSY | libc::EAGAIN) && attempt < 19 {
+                std::thread::sleep(Duration::from_millis(150));
+                continue;
+            }
+            break;
+        }
+        if fd < 0 {
+            return Err(format!(
+                "open({}) failed: {}",
+                self.dev_path,
+                last_err.map(|e| e.to_string()).unwrap_or_default()
+            ));
         }
 
         struct FdGuard(libc::c_int);

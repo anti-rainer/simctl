@@ -3,22 +3,23 @@
 //! Uses unquoted `AT+CSIM` with automatic `61XX` GET RESPONSE chaining and
 //! 255-byte SGP.22 STORE DATA (`0x80|ch E2`) command segmentation.
 
-use crate::at::AtClient;
+use crate::at::{AtClient, AtSession};
 use crate::euicc::der::{bytes_to_hex, hex_to_bytes};
 
 pub const DEFAULT_ISDR_AID: &str = "A0000005591010FFFFFFFF8900000100";
 
 pub struct ApduSession<'a> {
-    at: &'a AtClient,
+    at: AtSession<'a>,
     channel: u8,
 }
 
 impl<'a> ApduSession<'a> {
     pub fn open(at: &'a AtClient, aid: &str) -> Result<Self, String> {
+        let sess = at.session()?;
         let cmd = format!("AT+CCHO=\"{}\"", aid);
-        let resp = at.exec(&cmd, 4000)?;
+        let resp = sess.exec(&cmd, 4000)?;
         let ch = parse_ccho_channel(&resp)?;
-        Ok(Self { at, channel: ch })
+        Ok(Self { at: sess, channel: ch })
     }
 
     /// Transmit one raw ISO-7816 APDU and automatically follow `61XX` / `6CXX` responses.

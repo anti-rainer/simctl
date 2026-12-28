@@ -203,15 +203,15 @@ pub async fn download_profile(
         .ok_or_else(|| "ES9+: missing smdpCertificate".to_string())?;
 
     // 4. ES10b PrepareDownload
-    let prep_resp = {
+    let prep_res = {
         let sess = ApduSession::open(at, DEFAULT_ISDR_AID)?;
-        match es10::prepare_download(&sess, s2, sig2, smdp_cert, req.confirmation_code.as_deref()) {
-            Ok(v) => v,
-            Err(e) => {
-                drop(sess);
-                try_cancel(at, &smdp, &tx_id_str, &tx_id_bin, 0).await;
-                return Err(e);
-            }
+        es10::prepare_download(&sess, s2, sig2, smdp_cert, req.confirmation_code.as_deref())
+    };
+    let prep_resp = match prep_res {
+        Ok(v) => v,
+        Err(e) => {
+            try_cancel(at, &smdp, &tx_id_str, &tx_id_bin, 0).await;
+            return Err(e);
         }
     };
 

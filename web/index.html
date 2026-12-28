@@ -117,12 +117,12 @@ pre.log{background:#05080f;border:1px solid var(--border);border-radius:8px;padd
     </div>
 
     <div class="card">
-      <h2>已安装配置文件 (<span id="profCount">0</span>)</h2>
+      <h2><span>已安装配置文件 (<b id="profCount">0</b>)</span></h2>
       <div id="profList"><div class="stat-sub">加载中...</div></div>
     </div>
 
     <div class="card">
-      <h2>待处理通知 (<span id="notifCount">0</span>)</h2>
+      <h2><span>待处理通知 (<b id="notifCount">0</b>)</span></h2>
       <div id="notifList"><div class="stat-sub">无待处理通知</div></div>
     </div>
   </section>
@@ -157,7 +157,7 @@ pre.log{background:#05080f;border:1px solid var(--border);border-radius:8px;padd
 
     <div class="card">
       <h2>
-        <span>短信记录 (<span id="smsCount">0</span>)</span>
+        <span>短信记录 (<b id="smsCount">0</b>)</span>
         <button class="btn" onclick="loadSms()">刷新收件箱</button>
       </h2>
       <div id="smsList"><div class="stat-sub">暂无短信</div></div>
@@ -270,7 +270,7 @@ pre.log{background:#05080f;border:1px solid var(--border);border-radius:8px;padd
     </div>
 
     <div class="card">
-      <h2>已连接终端 (<span id="cliCount">0</span>)</h2>
+      <h2><span>已连接终端 (<b id="cliCount">0</b>)</span></h2>
       <div id="cliList"><div class="stat-sub">暂无设备</div></div>
     </div>
   </section>
@@ -423,8 +423,8 @@ async function profileOp(op, iccid){
   try{
     toast(op==='enable' ? '正在热切卡并触发 STK Refresh...' : '正在停用配置...');
     await api('/api/esim/'+op, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iccid,refresh:true})});
-    toast(op==='enable' ? '热切卡成功！等待 5-10 秒重新驻网' : '已停用');
-    loadEsim(); loadOverview();
+    toast(op==='enable' ? '热切卡已生效！等待 4 秒基带刷新 SIM...' : '已停用，正在刷新...');
+    setTimeout(async () => { await loadEsim(); await loadOverview(); }, op==='enable' ? 4000 : 1200);
   }catch(e){ toast(e.message, true); }
 }
 
