@@ -1,17 +1,20 @@
 #!/bin/sh
 # SimCtl + u10s-ims startup script for ZTE U10S (/zfota/start-simctl.sh)
+trap '' HUP
 
 PORT="${SIMCTL_PORT:-9090}"
 AT_DEV="${SIMCTL_AT:-/dev/rpm2}"
 IMS_AT="${SIMCTL_IMS_AT:-/dev/rpm1}"
 
-# Wait briefly on boot until modem rpmsg channels & network are initialized
-i=0
-while [ ! -c "$AT_DEV" ] && [ $i -lt 30 ]; do
-    sleep 1
-    i=$((i + 1))
-done
-sleep 6
+# Wait briefly on cold boot until modem rpmsg channels & network are initialized
+if [ "${SIMCTL_NOW:-0}" != "1" ]; then
+    i=0
+    while [ ! -c "$AT_DEV" ] && [ $i -lt 30 ]; do
+        sleep 1
+        i=$((i + 1))
+    done
+    sleep 6
+fi
 
 # Safe TCP buffer tuning for 24MB RAM + international roaming latency
 echo 524288 > /proc/sys/net/core/rmem_max 2>/dev/null || true
@@ -21,10 +24,10 @@ echo "4096 65536 524288" > /proc/sys/net/ipv4/tcp_wmem 2>/dev/null || true
 
 # Stop any stale instances
 for p in $(ps | awk '/\/zfota\/simctl/{print $1}'); do kill "$p" 2>/dev/null || true; done
-for p in $(ps | awk '/\/zfota\/u10s-ims/{print $1}'); do kill "$p" 2>/dev/null || true; done
+for p in $(ps | awk '/\/zfota\/u10s-ims|\/zfota\/u10s-vowifi/{print $1}'); do kill "$p" 2>/dev/null || true; done
 sleep 1
 
-# Start SimCtl Rust Axum console
+# Start SimCtl Rust Axum console (self-daemonizes with fork+setsid)
 if [ -x /zfota/simctl ]; then
     /zfota/simctl --listen "0.0.0.0:${PORT}" --at "$AT_DEV" --ims-at "$IMS_AT" --ims-bin /zfota/u10s-ims --daemon </dev/null >/tmp/simctl.log 2>&1
 fi
@@ -42,7 +45,7 @@ if [ -f /mnt/userdata/simctl_ims.json ]; then
 fi
 
 if [ "$IMS_MODE" != "off" ] && [ -x /zfota/u10s-ims ]; then
-    sleep 4
+    [ "${SIMCTL_NOW:-0}" = "1" ] || sleep 4
     /zfota/u10s-ims --mode "$IMS_MODE" --at "$IMS_AT" --apn ims --cid 2 --iface wan2 \
         --log /mnt/userdata/vowifi_sms.log --status /tmp/vowifi_status.json \
         --outbox /tmp/u10s-ims.outbox --daemon </dev/null >/tmp/u10s-ims.log 2>&1

@@ -36,14 +36,16 @@ try {
         Write-Host "==> Enabling boot autostart in /etc/rc (port $Port)..."
         adb shell 'mount -o remount,rw / && ([ -f /zfota/etc-rc.bak ] || cp /etc/rc /zfota/etc-rc.bak)'
         if ($Port -eq 9090) {
-            adb shell 'for p in $(ps | awk "/\/sbin\/atweb/{print \$1}"); do kill "$p" 2>/dev/null || true; done; sed -i "s|^/sbin/atweb|# /sbin/atweb|" /etc/rc 2>/dev/null || true'
+            adb shell 'for p in $(ps | awk "/\/sbin\/atweb/{print \$1}"); do kill "$p" 2>/dev/null || true; done'
+            adb shell 'grep -v "^/sbin/atweb" /etc/rc > /tmp/rc.new && cat /tmp/rc.new > /etc/rc && rm -f /tmp/rc.new'
         }
-        adb shell "grep -q '/zfota/start-simctl.sh' /etc/rc || printf '\n# SimCtl + pure-software VoLTE/VoWiFi\nSIMCTL_PORT=$Port /zfota/start-simctl.sh &\n' >> /etc/rc; sync; mount -o remount,ro /"
+        adb shell "grep -q '/zfota/start-simctl.sh' /etc/rc || printf '\n# SimCtl + pure-software VoLTE/VoWiFi\nSIMCTL_PORT=$Port /zfota/start-simctl.sh &\n' >> /etc/rc"
+        adb shell 'sync && mount -o remount,ro /'
     }
 
     Write-Host "==> Starting SimCtl + u10s-ims..."
-    adb shell "SIMCTL_PORT=$Port /zfota/start-simctl.sh </dev/null >/tmp/simctl-boot.log 2>&1 &"
-    Start-Sleep -Seconds 3
+    adb shell "SIMCTL_PORT=$Port SIMCTL_NOW=1 /zfota/start-simctl.sh"
+    Start-Sleep -Seconds 2
     adb shell "cat /tmp/simctl.log 2>/dev/null || true"
     Write-Host "`nDone! Open http://192.168.0.1:$Port in your browser."
 } finally {

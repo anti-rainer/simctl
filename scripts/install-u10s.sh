@@ -39,24 +39,18 @@ echo "==> Pushing binaries to /zfota (UBIFS, safe for 24MB RAM)..."
 
 if [[ "$ENABLE_AUTOSTART" == "1" ]]; then
   echo "==> Enabling boot autostart in /etc/rc (port ${PORT})..."
-  "${ADB[@]}" shell "
-    mount -o remount,rw /
-    [ -f /zfota/etc-rc.bak ] || cp /etc/rc /zfota/etc-rc.bak
-    if [ \"$PORT\" = \"9090\" ]; then
-      for p in \$(ps | awk '/\/sbin\/atweb/{print \$1}'); do kill \"\$p\" 2>/dev/null || true; done
-      sed -i 's|^/sbin/atweb|# /sbin/atweb|' /etc/rc 2>/dev/null || true
-    fi
-    if ! grep -q '/zfota/start-simctl.sh' /etc/rc; then
-      printf '\n# SimCtl + pure-software VoLTE/VoWiFi\nSIMCTL_PORT=%s /zfota/start-simctl.sh &\n' '$PORT' >> /etc/rc
-    fi
-    sync
-    mount -o remount,ro /
-  "
+  "${ADB[@]}" shell "mount -o remount,rw / && ([ -f /zfota/etc-rc.bak ] || cp /etc/rc /zfota/etc-rc.bak)"
+  if [[ "$PORT" == "9090" ]]; then
+    "${ADB[@]}" shell 'for p in $(ps | awk "/\/sbin\/atweb/{print \$1}"); do kill "$p" 2>/dev/null || true; done'
+    "${ADB[@]}" shell 'grep -v "^/sbin/atweb" /etc/rc > /tmp/rc.new && cat /tmp/rc.new > /etc/rc && rm -f /tmp/rc.new'
+  fi
+  "${ADB[@]}" shell "grep -q '/zfota/start-simctl.sh' /etc/rc || printf '\n# SimCtl + pure-software VoLTE/VoWiFi\nSIMCTL_PORT=%s /zfota/start-simctl.sh &\n' '${PORT}' >> /etc/rc"
+  "${ADB[@]}" shell 'sync && mount -o remount,ro /'
 fi
 
 echo "==> Starting SimCtl + u10s-ims..."
-"${ADB[@]}" shell "SIMCTL_PORT=${PORT} /zfota/start-simctl.sh </dev/null >/tmp/simctl-boot.log 2>&1 &"
-sleep 3
+"${ADB[@]}" shell "SIMCTL_PORT=${PORT} SIMCTL_NOW=1 /zfota/start-simctl.sh"
+sleep 2
 "${ADB[@]}" shell 'cat /tmp/simctl.log 2>/dev/null || true'
 
 echo ""
