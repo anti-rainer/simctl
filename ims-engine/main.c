@@ -42,6 +42,7 @@ int main(int argc, char **argv) {
     char imsi_buf[32] = "";
     char mcc[8] = "";
     char mnc[8] = "";
+    int imsi_fixed = 0, mcc_fixed = 0, mnc_fixed = 0, epdg_fixed = 0;
     int oneshot = 0;
 
     for (int i = 1; i < argc; i++) {
@@ -53,10 +54,10 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--cid") == 0 && i + 1 < argc) cid = atoi(argv[++i]);
         else if (strcmp(argv[i], "--iface") == 0 && i + 1 < argc) iface = argv[++i];
         else if (strcmp(argv[i], "--at") == 0 && i + 1 < argc) at_dev = argv[++i];
-        else if (strcmp(argv[i], "--epdg") == 0 && i + 1 < argc) epdg = argv[++i];
-        else if (strcmp(argv[i], "--imsi") == 0 && i + 1 < argc) snprintf(imsi_buf, sizeof(imsi_buf), "%s", argv[++i]);
-        else if (strcmp(argv[i], "--mcc") == 0 && i + 1 < argc) snprintf(mcc, sizeof(mcc), "%s", argv[++i]);
-        else if (strcmp(argv[i], "--mnc") == 0 && i + 1 < argc) snprintf(mnc, sizeof(mnc), "%s", argv[++i]);
+        else if (strcmp(argv[i], "--epdg") == 0 && i + 1 < argc) { epdg = argv[++i]; epdg_fixed = 1; }
+        else if (strcmp(argv[i], "--imsi") == 0 && i + 1 < argc) { snprintf(imsi_buf, sizeof(imsi_buf), "%s", argv[++i]); imsi_fixed = 1; }
+        else if (strcmp(argv[i], "--mcc") == 0 && i + 1 < argc) { snprintf(mcc, sizeof(mcc), "%s", argv[++i]); mcc_fixed = 1; }
+        else if (strcmp(argv[i], "--mnc") == 0 && i + 1 < argc) { snprintf(mnc, sizeof(mnc), "%s", argv[++i]); mnc_fixed = 1; }
         else if (strcmp(argv[i], "--apn") == 0 && i + 1 < argc) apn = argv[++i];
         else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc) sms_log = argv[++i];
         else if (strcmp(argv[i], "--status") == 0 && i + 1 < argc) status_path = argv[++i];
@@ -76,32 +77,33 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, NULL, _IOLBF, 0);
 
-    if (!imsi_buf[0]) {
-        if (at_get_imsi(at_dev, imsi_buf, sizeof(imsi_buf)) != 0) {
-            fprintf(stderr, "[MAIN] Failed to read IMSI from %s\n", at_dev);
-            return 1;
-        }
-    }
-    if (!mcc[0] && strlen(imsi_buf) >= 5) {
-        memcpy(mcc, imsi_buf, 3); mcc[3] = '\0';
-    }
-    if (!mnc[0] && strlen(imsi_buf) >= 5) {
-        mnc[0] = '0'; mnc[1] = imsi_buf[3]; mnc[2] = imsi_buf[4]; mnc[3] = '\0';
-    }
-    char epdg_buf[128];
-    if (!epdg) {
-        snprintf(epdg_buf, sizeof(epdg_buf), "epdg.epc.mnc%s.mcc%s.pub.3gppnetwork.org", mnc, mcc);
-        epdg = epdg_buf;
-    }
-
     int try_volte = (strcmp(mode, "volte") == 0 || strcmp(mode, "auto") == 0);
     int try_vowifi = (strcmp(mode, "vowifi") == 0 || strcmp(mode, "auto") == 0);
 
-    printf("[MAIN] u10s-ims starting: mode=%s MCC=%s MNC=%s iface=%s(cid=%d) AT=%s\n",
-           mode, mcc, mnc, iface, cid, at_dev);
-
+    char epdg_buf[128];
     int pcscf_idx = 0;
     while (!g_stop) {
+        /* Re-read active SIM IMSI each cycle so hot eSIM switches take effect cleanly */
+        if (!imsi_fixed) {
+            if (at_get_imsi(at_dev, imsi_buf, sizeof(imsi_buf)) != 0) {
+                fprintf(stderr, "[MAIN] Waiting for SIM IMSI on %s...\n", at_dev);
+                if (oneshot) return 1;
+                sleep(5);
+                continue;
+            }
+        }
+        if (!mcc_fixed && strlen(imsi_buf) >= 5) {
+            memcpy(mcc, imsi_buf, 3); mcc[3] = '\0';
+        }
+        if (!mnc_fixed && strlen(imsi_buf) >= 5) {
+            mnc[0] = '0'; mnc[1] = imsi_buf[3]; mnc[2] = imsi_buf[4]; mnc[3] = '\0';
+        }
+        if (!epdg_fixed) {
+            snprintf(epdg_buf, sizeof(epdg_buf), "epdg.epc.mnc%s.mcc%s.pub.3gppnetwork.org", mnc, mcc);
+            epdg = epdg_buf;
+        }
+        printf("[MAIN] u10s-ims cycle: mode=%s MCC=%s MNC=%s iface=%s(cid=%d) AT=%s\n",
+               mode, mcc, mnc, iface, cid, at_dev);
         char pani_buf[128] = "";
         sip_cfg_t cfg = {
             .imsi = imsi_buf,

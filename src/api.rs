@@ -128,10 +128,33 @@ async fn esim_enable_handler(
         };
     }
     let at = st.at.clone();
-    match tokio::task::spawn_blocking(move || euicc::enable_profile(&at, &req.iccid, req.refresh))
-        .await
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || {
+        // Stop stale IMS session from previous SIM before STK refresh
+        ims::stop_daemon(&cfg);
+        let _ = std::process::Command::new("ifconfig").args(["wan2", "down"]).status();
+        euicc::enable_profile(&at, &req.iccid, req.refresh)
+    })
+    .await
     {
-        Ok(Ok(code)) => (StatusCode::OK, Json(json!({ "ok": code == 0, "result": code }))),
+        Ok(Ok(code)) => {
+            if code == 0 && req.refresh {
+                // After SIM finishes STK refresh (~12s), re-init stock SMS & restart IMS for new IMSI
+                let cfg_bg = st.cfg.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(12)).await;
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _ = sms::trigger_u10s_sms_hot_reinit();
+                        let icfg = ims::load_config(&cfg_bg);
+                        if icfg.mode != "off" {
+                            let _ = ims::apply_and_restart(&cfg_bg, &icfg);
+                        }
+                    })
+                    .await;
+                });
+            }
+            (StatusCode::OK, Json(json!({ "ok": code == 0, "result": code })))
+        }
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }
@@ -149,8 +172,13 @@ async fn esim_disable_handler(
         };
     }
     let at = st.at.clone();
-    match tokio::task::spawn_blocking(move || euicc::disable_profile(&at, &req.iccid, req.refresh))
-        .await
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || {
+        ims::stop_daemon(&cfg);
+        let _ = std::process::Command::new("ifconfig").args(["wan2", "down"]).status();
+        euicc::disable_profile(&at, &req.iccid, req.refresh)
+    })
+    .await
     {
         Ok(Ok(code)) => (StatusCode::OK, Json(json!({ "ok": code == 0, "result": code }))),
         Ok(Err(e)) => err_resp(e),
