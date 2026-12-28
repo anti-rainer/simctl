@@ -14,7 +14,7 @@ use crate::ims::{self, ImsConfig};
 use crate::notify::{self, NotifyConfig};
 use crate::sms::{self, SendSmsRequest, SmsMessage};
 use crate::system;
-use crate::wifi::{self, WifiConfig};
+use crate::wifi::{self, RepeaterConfig, WifiConfig};
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
 
@@ -31,6 +31,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/esim/download", post(esim_download_handler))
         .route("/api/esim/notification/process", post(esim_notif_handler))
         .route("/api/esim/notification/process-all", post(esim_notif_all_handler))
+        .route("/api/esim/notification/remove", post(esim_notif_remove_handler))
         .route("/api/cellular/scan", get(cellular_scan_handler))
         .route("/api/cellular/operator", post(cellular_operator_handler))
         .route("/api/cellular/control", post(cellular_control_handler))
@@ -38,6 +39,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sms/send", post(sms_send_handler))
         .route("/api/sms/reinit", post(sms_reinit_handler))
         .route("/api/wifi", get(wifi_get_handler).post(wifi_set_handler))
+        .route("/api/wifi/repeater", get(repeater_get_handler))
+        .route("/api/wifi/repeater/scan", get(repeater_scan_handler))
+        .route("/api/wifi/repeater/connect", post(repeater_connect_handler))
+        .route("/api/wifi/repeater/disconnect", post(repeater_disconnect_handler))
         .route("/api/ims", get(ims_get_handler).post(ims_set_handler))
         .route("/api/notify", get(notify_get_handler).post(notify_set_handler))
         .route("/api/notify/test", post(notify_test_handler))
@@ -345,6 +350,25 @@ async fn esim_notif_all_handler(
     }
 }
 
+async fn esim_notif_remove_handler(
+    State(st): State<AppState>,
+    Json(req): Json<NotifReq>,
+) -> impl IntoResponse {
+    if st.cfg.demo {
+        let mut d = st.demo.lock().unwrap();
+        d.notifications.retain(|n| n.seq_number != req.seq_number);
+        return (StatusCode::OK, Json(json!({ "ok": true, "result": 0 })));
+    }
+    let at = st.at.clone();
+    match tokio::task::spawn_blocking(move || euicc::remove_notification_only(&at, req.seq_number))
+        .await
+    {
+        Ok(Ok(code)) => (StatusCode::OK, Json(json!({ "ok": code == 0, "result": code }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
 async fn cellular_scan_handler(State(st): State<AppState>) -> impl IntoResponse {
     if st.cfg.demo {
         let d = st.demo.lock().unwrap();
@@ -528,6 +552,83 @@ async fn wifi_set_handler(
     let cfg = st.cfg.clone();
     match tokio::task::spawn_blocking(move || wifi::apply_config(&cfg, &req)).await {
         Ok(Ok(wf)) => (StatusCode::OK, Json(json!({ "ok": true, "wifi": wf }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
+async fn repeater_get_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        let d = st.demo.lock().unwrap();
+        return Json(json!({ "ok": true, "repeater": d.repeater }));
+    }
+    let cfg = st.cfg.clone();
+    let rep = tokio::task::spawn_blocking(move || wifi::get_repeater_status(&cfg))
+        .await
+        .unwrap_or_else(|_| wifi::get_repeater_status(&st.cfg));
+    Json(json!({ "ok": true, "repeater": rep }))
+}
+
+async fn repeater_scan_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        let d = st.demo.lock().unwrap();
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "aps": d.scan_repeater() })),
+        );
+    }
+    match tokio::task::spawn_blocking(wifi::scan_repeater).await {
+        Ok(Ok(aps)) => (StatusCode::OK, Json(json!({ "ok": true, "aps": aps }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
+async fn repeater_connect_handler(
+    State(st): State<AppState>,
+    Json(req): Json<RepeaterConfig>,
+) -> impl IntoResponse {
+    if st.cfg.demo {
+        let mut d = st.demo.lock().unwrap();
+        d.repeater.enabled = true;
+        d.repeater.connected = true;
+        d.repeater.wpa_state = "COMPLETED".into();
+        d.repeater.ssid = req.ssid.clone();
+        d.repeater.bssid = "02:00:00:00:aa:01".into();
+        d.repeater.freq_mhz = 2412;
+        d.repeater.channel = 1;
+        d.repeater.rssi_dbm = Some(-48);
+        d.repeater.ip = "192.168.10.128".into();
+        d.repeater.netmask = "255.255.255.0".into();
+        d.repeater.gateway = "192.168.10.1".into();
+        d.repeater.dns = vec!["192.168.10.1".into(), "1.1.1.1".into()];
+        d.repeater.subnet_conflict = false;
+        d.repeater.config = req;
+        return (StatusCode::OK, Json(json!({ "ok": true, "repeater": d.repeater })));
+    }
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || wifi::connect_repeater(&cfg, &req)).await {
+        Ok(Ok(rep)) => (StatusCode::OK, Json(json!({ "ok": true, "repeater": rep }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
+async fn repeater_disconnect_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        let mut d = st.demo.lock().unwrap();
+        d.repeater.enabled = false;
+        d.repeater.connected = false;
+        d.repeater.wpa_state = "DISCONNECTED".into();
+        d.repeater.ssid.clear();
+        d.repeater.ip.clear();
+        d.repeater.gateway.clear();
+        d.repeater.config.enabled = false;
+        return (StatusCode::OK, Json(json!({ "ok": true, "repeater": d.repeater })));
+    }
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || wifi::disconnect_repeater(&cfg)).await {
+        Ok(Ok(rep)) => (StatusCode::OK, Json(json!({ "ok": true, "repeater": rep }))),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }

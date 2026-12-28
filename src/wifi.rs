@@ -266,3 +266,596 @@ pub fn nv_set(key: &str, val: &str) -> Result<(), String> {
         Err(format!("nv set {} returned {}", key, st))
     }
 }
+
+// ---------------------------------------------------------------------------
+// Wi-Fi Repeater (STA+AP bridge via hardware virtual interface `wlan0-vxd`)
+// ---------------------------------------------------------------------------
+
+const REPEATER_IFACE: &str = "wlan0-vxd";
+const WPA_CTRL_DIR: &str = "/etc_rw/wifi/sockets";
+const WPA_CONF_PATH: &str = "/tmp/simctl_wpa.conf";
+const WPA_PID_PATH: &str = "/tmp/simctl_wpa_vxd.pid";
+const UDHCPC_PID_PATH: &str = "/tmp/simctl_udhcpc_vxd.pid";
+const UDHCPC_HOOK_PATH: &str = "/tmp/simctl_vxd_dhcp.sh";
+const LEASE_JSON_PATH: &str = "/tmp/simctl_vxd_lease.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepeaterConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub ssid: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default = "default_true")]
+    pub prefer_wifi: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for RepeaterConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            ssid: String::new(),
+            password: String::new(),
+            prefer_wifi: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScannedAp {
+    pub bssid: String,
+    pub ssid: String,
+    pub freq_mhz: u32,
+    pub channel: u8,
+    pub rssi_dbm: i32,
+    pub signal_pct: u8,
+    pub security: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepeaterStatus {
+    pub enabled: bool,
+    pub connected: bool,
+    pub wpa_state: String,
+    pub ssid: String,
+    pub bssid: String,
+    pub freq_mhz: u32,
+    pub channel: u8,
+    pub rssi_dbm: Option<i32>,
+    pub ip: String,
+    pub netmask: String,
+    pub gateway: String,
+    pub dns: Vec<String>,
+    pub iface: String,
+    pub subnet_conflict: bool,
+    pub config: RepeaterConfig,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct VxdLease {
+    #[serde(default)]
+    ip: String,
+    #[serde(default)]
+    netmask: String,
+    #[serde(default)]
+    gateway: String,
+    #[serde(default)]
+    dns: Vec<String>,
+}
+
+pub fn load_repeater_config(cfg: &Config) -> RepeaterConfig {
+    fs::read_to_string(&cfg.repeater_config_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_repeater_config(cfg: &Config, rcfg: &RepeaterConfig) -> Result<(), String> {
+    let body = serde_json::to_string_pretty(rcfg).map_err(|e| e.to_string())?;
+    fs::write(&cfg.repeater_config_path, body).map_err(|e| format!("save repeater config: {}", e))
+}
+
+fn wpa_cli(args: &[&str]) -> Result<String, String> {
+    let out = Command::new("/bin/wpa_cli")
+        .args(["-p", WPA_CTRL_DIR, "-i", REPEATER_IFACE])
+        .args(args)
+        .output()
+        .map_err(|e| format!("wpa_cli failed: {}", e))?;
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn wpa_is_alive() -> bool {
+    wpa_cli(&["ping"])
+        .map(|s| s.trim() == "PONG")
+        .unwrap_or(false)
+}
+
+fn kill_pid_file(path: &str) {
+    if let Ok(s) = fs::read_to_string(path) {
+        if let Ok(pid) = s.trim().parse::<u32>() {
+            let _ = Command::new("kill").arg(pid.to_string()).status();
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+    }
+    let _ = fs::remove_file(path);
+}
+
+fn stop_wpa_only() {
+    kill_pid_file(WPA_PID_PATH);
+    let _ = Command::new("killall").arg("wpa_supplicant").status();
+}
+
+fn ensure_vxd_ready() {
+    let _ = fs::create_dir_all(WPA_CTRL_DIR);
+    // Replace placeholder 00:11:22:33:44:55 MAC with a deterministic locally-administered MAC
+    if let Ok(mac) = fs::read_to_string(format!("/sys/class/net/{}/address", REPEATER_IFACE)) {
+        if mac.trim().eq_ignore_ascii_case("00:11:22:33:44:55") {
+            let base = nv_get("wifi_mac").unwrap_or_else(|| "02:00:00:00:00:10".into());
+            if let Some(derived) = derive_vxd_mac(&base) {
+                let _ = Command::new("ifconfig").args([REPEATER_IFACE, "down"]).status();
+                let _ = Command::new("ifconfig")
+                    .args([REPEATER_IFACE, "hw", "ether", &derived])
+                    .status();
+            }
+        }
+    }
+    let _ = Command::new("ifconfig").args([REPEATER_IFACE, "up"]).status();
+}
+
+fn derive_vxd_mac(ap_mac: &str) -> Option<String> {
+    let parts: Vec<u8> = ap_mac
+        .trim()
+        .split(':')
+        .filter_map(|h| u8::from_str_radix(h, 16).ok())
+        .collect();
+    if parts.len() != 6 {
+        return None;
+    }
+    let b0 = (parts[0] | 0x02) & 0xFE; // locally-administered unicast
+    let b5 = parts[5] ^ 0x02;
+    Some(format!(
+        "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+        b0, parts[1], parts[2], parts[3], parts[4], b5
+    ))
+}
+
+pub fn get_repeater_status(cfg: &Config) -> RepeaterStatus {
+    let rcfg = load_repeater_config(cfg);
+    let mut st = RepeaterStatus {
+        enabled: rcfg.enabled,
+        connected: false,
+        wpa_state: "DISCONNECTED".into(),
+        ssid: String::new(),
+        bssid: String::new(),
+        freq_mhz: 0,
+        channel: 0,
+        rssi_dbm: None,
+        ip: String::new(),
+        netmask: String::new(),
+        gateway: String::new(),
+        dns: Vec::new(),
+        iface: REPEATER_IFACE.into(),
+        subnet_conflict: false,
+        config: rcfg,
+    };
+
+    if wpa_is_alive() {
+        if let Ok(raw) = wpa_cli(&["status"]) {
+            for line in raw.lines() {
+                if let Some((k, v)) = line.split_once('=') {
+                    match k.trim() {
+                        "wpa_state" => st.wpa_state = v.trim().to_string(),
+                        "ssid" => st.ssid = unescape_wpa_ssid(v.trim()),
+                        "bssid" => st.bssid = v.trim().to_string(),
+                        "freq" => {
+                            if let Ok(f) = v.trim().parse::<u32>() {
+                                st.freq_mhz = f;
+                                st.channel = freq_to_channel(f);
+                            }
+                        }
+                        "ip_address" => st.ip = v.trim().to_string(),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if let Ok(sig) = wpa_cli(&["signal_poll"]) {
+            for line in sig.lines() {
+                if let Some((k, v)) = line.split_once('=') {
+                    if k.trim() == "RSSI" {
+                        if let Ok(r) = v.trim().parse::<i32>() {
+                            if r < 0 && r > -120 {
+                                st.rssi_dbm = Some(r);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Ok(lease_raw) = fs::read_to_string(LEASE_JSON_PATH) {
+        if let Ok(l) = serde_json::from_str::<VxdLease>(&lease_raw) {
+            if !l.ip.is_empty() {
+                st.ip = l.ip;
+            }
+            st.netmask = l.netmask;
+            st.gateway = l.gateway;
+            st.dns = l.dns;
+        }
+    }
+
+    if st.ip.is_empty() {
+        if let Ok(out) = Command::new("ifconfig").arg(REPEATER_IFACE).output() {
+            let s = String::from_utf8_lossy(&out.stdout);
+            for line in s.lines() {
+                if let Some(p) = line.find("inet addr:") {
+                    st.ip = line[p + 10..]
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .to_string();
+                }
+            }
+        }
+    }
+
+    st.connected = st.wpa_state == "COMPLETED" && !st.ip.is_empty();
+    st.subnet_conflict = st.ip.starts_with("192.168.0.");
+    st
+}
+
+pub fn scan_repeater() -> Result<Vec<ScannedAp>, String> {
+    let was_running = wpa_is_alive();
+    if !was_running {
+        ensure_vxd_ready();
+        let conf = format!("ctrl_interface={}\nap_scan=1\n", WPA_CTRL_DIR);
+        fs::write(WPA_CONF_PATH, conf).map_err(|e| format!("write temp wpa.conf: {}", e))?;
+        let st = Command::new("/bin/wpa_supplicant")
+            .args([
+                "-i",
+                REPEATER_IFACE,
+                "-Dnl80211",
+                "-c",
+                WPA_CONF_PATH,
+                "-B",
+                "-P",
+                WPA_PID_PATH,
+            ])
+            .status()
+            .map_err(|e| format!("start wpa_supplicant: {}", e))?;
+        if !st.success() {
+            return Err("Failed to start wpa_supplicant for scan".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
+
+    let _ = wpa_cli(&["scan"]);
+    std::thread::sleep(std::time::Duration::from_millis(2600));
+    let raw = wpa_cli(&["scan_results"])?;
+
+    if !was_running {
+        stop_wpa_only();
+        let _ = Command::new("ifconfig").args([REPEATER_IFACE, "down"]).status();
+    }
+
+    Ok(parse_scan_results(&raw))
+}
+
+pub fn connect_repeater(cfg: &Config, req: &RepeaterConfig) -> Result<RepeaterStatus, String> {
+    let ssid = req.ssid.trim();
+    if ssid.is_empty() || ssid.len() > 32 {
+        return Err("SSID must be 1..32 bytes".into());
+    }
+    if !req.password.is_empty() && (req.password.len() < 8 || req.password.len() > 63) {
+        return Err("WPA/WPA2 password must be 8..63 characters (or empty for Open Wi-Fi)".into());
+    }
+
+    let saved = RepeaterConfig {
+        enabled: true,
+        ssid: ssid.to_string(),
+        password: req.password.clone(),
+        prefer_wifi: req.prefer_wifi,
+    };
+    save_repeater_config(cfg, &saved)?;
+
+    // Clean previous STA session
+    kill_pid_file(UDHCPC_PID_PATH);
+    stop_wpa_only();
+    let _ = fs::remove_file(LEASE_JSON_PATH);
+
+    ensure_vxd_ready();
+    let wpa_conf = format_wpa_conf(ssid, &req.password);
+    fs::write(WPA_CONF_PATH, wpa_conf).map_err(|e| format!("write wpa.conf: {}", e))?;
+
+    write_udhcpc_hook(req.prefer_wifi)?;
+
+    let st = Command::new("/bin/wpa_supplicant")
+        .args([
+            "-i",
+            REPEATER_IFACE,
+            "-Dnl80211",
+            "-c",
+            WPA_CONF_PATH,
+            "-B",
+            "-P",
+            WPA_PID_PATH,
+        ])
+        .status()
+        .map_err(|e| format!("spawn wpa_supplicant: {}", e))?;
+    if !st.success() {
+        return Err("wpa_supplicant exited with error".into());
+    }
+
+    // Wait up to ~10 seconds for 802.11 + 4-way handshake completion
+    let mut associated = false;
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if let Ok(raw) = wpa_cli(&["status"]) {
+            if raw.lines().any(|l| l.trim() == "wpa_state=COMPLETED") {
+                associated = true;
+                break;
+            }
+        }
+    }
+    if !associated {
+        let cur = get_repeater_status(cfg);
+        return Err(format!(
+            "Failed to associate with '{}' (state={}). Check password or signal.",
+            ssid, cur.wpa_state
+        ));
+    }
+
+    // Launch udhcpc in background with our BusyBox-safe hook script
+    let _ = Command::new("/sbin/udhcpc")
+        .args([
+            "-i",
+            REPEATER_IFACE,
+            "-b",
+            "-p",
+            UDHCPC_PID_PATH,
+            "-s",
+            UDHCPC_HOOK_PATH,
+        ])
+        .status();
+
+    // Wait up to 6 seconds for DHCP lease file
+    for _ in 0..12 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if fs::metadata(LEASE_JSON_PATH).is_ok() {
+            break;
+        }
+    }
+
+    Ok(get_repeater_status(cfg))
+}
+
+pub fn disconnect_repeater(cfg: &Config) -> Result<RepeaterStatus, String> {
+    let mut rcfg = load_repeater_config(cfg);
+    rcfg.enabled = false;
+    let _ = save_repeater_config(cfg, &rcfg);
+
+    kill_pid_file(UDHCPC_PID_PATH);
+    stop_wpa_only();
+    let _ = fs::remove_file(LEASE_JSON_PATH);
+
+    let cleanup = format!(
+        "iptables -t nat -D POSTROUTING -o {ifn} -j MASQUERADE 2>/dev/null || true; \
+         ip route del default dev {ifn} 2>/dev/null || true; \
+         ifconfig {ifn} 0.0.0.0 down 2>/dev/null || true; \
+         if ifconfig wan1 2>/dev/null | grep -q 'inet addr:'; then \
+           ip route del default dev wan1 2>/dev/null || true; \
+           ip route add default dev wan1 2>/dev/null || true; \
+         fi",
+        ifn = REPEATER_IFACE
+    );
+    let _ = Command::new("sh").args(["-c", &cleanup]).status();
+
+    Ok(get_repeater_status(cfg))
+}
+
+fn write_udhcpc_hook(prefer_wifi: bool) -> Result<(), String> {
+    let pref = if prefer_wifi { "1" } else { "0" };
+    let script = format!(
+        "#!/bin/sh\n\
+         case \"$1\" in\n\
+           deconfig)\n\
+             ifconfig \"$interface\" 0.0.0.0 2>/dev/null\n\
+             rm -f {lease}\n\
+             ip route del default dev \"$interface\" 2>/dev/null || true\n\
+             if ifconfig wan1 2>/dev/null | grep -q 'inet addr:'; then\n\
+               ip route del default dev wan1 2>/dev/null || true\n\
+               ip route add default dev wan1 2>/dev/null || true\n\
+             fi\n\
+             ;;\n\
+           bound|renew)\n\
+             [ -n \"$subnet\" ] && NM=\"netmask $subnet\"\n\
+             ifconfig \"$interface\" \"$ip\" $NM up\n\
+             iptables -t nat -D POSTROUTING -o \"$interface\" -j MASQUERADE 2>/dev/null || true\n\
+             iptables -t nat -A POSTROUTING -o \"$interface\" -j MASQUERADE\n\
+             GW=\"\"\n\
+             for r in $router; do GW=\"$r\"; break; done\n\
+             if [ \"{pref}\" = \"1\" ] && [ -n \"$GW\" ]; then\n\
+               ip route del default dev \"$interface\" 2>/dev/null || true\n\
+               ip route del default dev wan1 2>/dev/null || true\n\
+               ip route add default via \"$GW\" dev \"$interface\" metric 0 2>/dev/null || true\n\
+               if ifconfig wan1 2>/dev/null | grep -q 'inet addr:'; then\n\
+                 ip route add default dev wan1 metric 20 2>/dev/null || true\n\
+               fi\n\
+             fi\n\
+             DNS_JSON=\"\"\n\
+             if [ \"{pref}\" = \"1\" ] && [ -n \"$dns\" ]; then\n\
+               : > /etc_rw/dnsmasq.conf\n\
+               for d in $dns; do\n\
+                 echo \"nameserver $d\" >> /etc_rw/dnsmasq.conf\n\
+               done\n\
+               echo \"nameserver 1.1.1.1\" >> /etc_rw/dnsmasq.conf\n\
+               killall -HUP dnsmasq 2>/dev/null || true\n\
+             fi\n\
+             for d in $dns; do\n\
+               if [ -n \"$DNS_JSON\" ]; then DNS_JSON=\"$DNS_JSON,\\\"$d\\\"\"; else DNS_JSON=\"\\\"$d\\\"\"; fi\n\
+             done\n\
+             printf '{{\"ip\":\"%s\",\"netmask\":\"%s\",\"gateway\":\"%s\",\"dns\":[%s]}}\\n' \"$ip\" \"$subnet\" \"$GW\" \"$DNS_JSON\" > {lease}\n\
+             ;;\n\
+         esac\n\
+         exit 0\n",
+        lease = LEASE_JSON_PATH,
+        pref = pref
+    );
+    fs::write(UDHCPC_HOOK_PATH, script).map_err(|e| format!("write dhcp hook: {}", e))?;
+    let _ = Command::new("chmod").args(["+x", UDHCPC_HOOK_PATH]).status();
+    Ok(())
+}
+
+fn format_wpa_conf(ssid: &str, password: &str) -> String {
+    // Hex-encoded SSID handles UTF-8 / Chinese / spaces / quotes cleanly without escaping issues
+    let mut ssid_hex = String::with_capacity(ssid.len() * 2);
+    for b in ssid.as_bytes() {
+        ssid_hex.push_str(&format!("{:02x}", b));
+    }
+    let mut out = format!(
+        "ctrl_interface={}\nap_scan=1\npmf=1\nnetwork={{\n    ssid={}\n    scan_ssid=1\n",
+        WPA_CTRL_DIR, ssid_hex
+    );
+    if password.is_empty() {
+        out.push_str("    key_mgmt=NONE\n");
+    } else {
+        let escaped = password.replace('\\', "\\\\").replace('"', "\\\"");
+        out.push_str("    key_mgmt=WPA-PSK\n");
+        out.push_str(&format!("    psk=\"{}\"\n", escaped));
+    }
+    out.push_str("}\n");
+    out
+}
+
+fn parse_scan_results(raw: &str) -> Vec<ScannedAp> {
+    let mut by_ssid: HashMap<String, ScannedAp> = HashMap::new();
+    for line in raw.lines().skip(1) {
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() < 5 {
+            continue;
+        }
+        let bssid = cols[0].trim().to_string();
+        let freq_mhz: u32 = cols[1].trim().parse().unwrap_or(0);
+        let rssi_dbm: i32 = cols[2].trim().parse().unwrap_or(-100);
+        let flags = cols[3].trim();
+        let ssid = unescape_wpa_ssid(cols[4..].join("\t").trim());
+        if ssid.is_empty() || ssid.chars().all(|c| c == '\0') {
+            continue;
+        }
+        let security = if flags.contains("SAE") {
+            "WPA3".to_string()
+        } else if flags.contains("WPA2") && flags.contains("WPA-") {
+            "WPA/WPA2".to_string()
+        } else if flags.contains("WPA2") {
+            "WPA2".to_string()
+        } else if flags.contains("WPA") {
+            "WPA".to_string()
+        } else if flags.contains("WEP") {
+            "WEP".to_string()
+        } else {
+            "OPEN".to_string()
+        };
+        let signal_pct = ((rssi_dbm + 95).clamp(0, 60) * 100 / 60) as u8;
+        let ap = ScannedAp {
+            bssid,
+            ssid: ssid.clone(),
+            freq_mhz,
+            channel: freq_to_channel(freq_mhz),
+            rssi_dbm,
+            signal_pct,
+            security,
+        };
+        match by_ssid.get(&ssid) {
+            Some(prev) if prev.rssi_dbm >= ap.rssi_dbm => {}
+            _ => {
+                by_ssid.insert(ssid, ap);
+            }
+        }
+    }
+    let mut list: Vec<ScannedAp> = by_ssid.into_values().collect();
+    list.sort_by(|a, b| b.rssi_dbm.cmp(&a.rssi_dbm));
+    list
+}
+
+fn unescape_wpa_ssid(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 3 < bytes.len() && bytes[i + 1] == b'x' {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 2..i + 4]) {
+                if let Ok(v) = u8::from_str_radix(hex_str, 16) {
+                    out.push(v);
+                    i += 4;
+                    continue;
+                }
+            }
+        } else if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            match bytes[i + 1] {
+                b'\\' => {
+                    out.push(b'\\');
+                    i += 2;
+                    continue;
+                }
+                b'"' => {
+                    out.push(b'"');
+                    i += 2;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn freq_to_channel(freq: u32) -> u8 {
+    match freq {
+        2412..=2472 => ((freq - 2407) / 5) as u8,
+        2484 => 14,
+        5180..=5825 => ((freq - 5000) / 5) as u8,
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeater_scan_and_utf8_ssid_parsing() {
+        let sample = "bssid / frequency / signal level / flags / ssid\n\
+            aa:bb:cc:dd:ee:01\t2412\t-48\t[WPA2-PSK-CCMP][ESS]\tHomeWiFi\n\
+            aa:bb:cc:dd:ee:02\t2437\t-65\t[WPA-PSK-CCMP][WPA2-PSK-CCMP][ESS]\t\\xe5\\xae\\xb6\n\
+            aa:bb:cc:dd:ee:03\t2462\t-72\t[ESS]\tCafeFree\n";
+        let aps = parse_scan_results(sample);
+        assert_eq!(aps.len(), 3);
+        assert_eq!(aps[0].ssid, "HomeWiFi");
+        assert_eq!(aps[0].channel, 1);
+        assert_eq!(aps[0].security, "WPA2");
+        assert_eq!(aps[1].ssid, "家");
+        assert_eq!(aps[1].security, "WPA/WPA2");
+        assert_eq!(aps[2].ssid, "CafeFree");
+        assert_eq!(aps[2].security, "OPEN");
+    }
+
+    #[test]
+    fn repeater_wpa_conf_and_mac() {
+        let conf = format_wpa_conf("My WiFi", "pass\"1234");
+        assert!(conf.contains("ssid=4d792057694669"));
+        assert!(conf.contains("psk=\"pass\\\"1234\""));
+        assert_eq!(derive_vxd_mac("02:00:00:00:00:10").as_deref(), Some("02:00:00:00:00:12"));
+    }
+}

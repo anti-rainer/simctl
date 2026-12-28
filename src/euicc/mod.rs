@@ -115,17 +115,45 @@ pub async fn process_notification(
     if addr.is_empty() {
         return Err("Notification has no target SM-DP+ address".into());
     }
-    let _ = es9p::post_json(
-        &addr,
-        "/gsma/rsp2/es9plus/handleNotification",
-        &json!({ "pendingNotification": b64_notif }),
-    )
-    .await?;
+    let payload = json!({ "pendingNotification": b64_notif });
+    let mut last_err = String::new();
+    let mut delivered = false;
+    for attempt in 0..2 {
+        match es9p::post_json(&addr, "/gsma/rsp2/es9plus/handleNotification", &payload).await {
+            Ok(_) => {
+                delivered = true;
+                break;
+            }
+            Err(e) => {
+                eprintln!(
+                    "[simctl notif] seq={} addr={} attempt={} err={}",
+                    seq,
+                    addr,
+                    attempt + 1,
+                    e
+                );
+                let is_smdp_reject = e.starts_with("SM-DP+ Failed");
+                last_err = e;
+                if is_smdp_reject || attempt == 1 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+        }
+    }
+    if !delivered {
+        return Err(last_err);
+    }
     if remove_after {
         let sess = ApduSession::open(at, DEFAULT_ISDR_AID)?;
         let _ = es10::remove_notification(&sess, seq);
     }
     Ok(addr)
+}
+
+pub fn remove_notification_only(at: &AtClient, seq: u64) -> Result<u64, String> {
+    let sess = ApduSession::open(at, DEFAULT_ISDR_AID)?;
+    es10::remove_notification(&sess, seq)
 }
 
 pub async fn process_all_notifications(
@@ -141,7 +169,10 @@ pub async fn process_all_notifications(
     let mut failed = 0usize;
     let mut results = Vec::with_capacity(total);
 
-    for n in list {
+    for (idx, n) in list.into_iter().enumerate() {
+        if idx > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
         match process_notification(at, n.seq_number, remove_after).await {
             Ok(addr) => {
                 succeeded += 1;

@@ -170,6 +170,21 @@ async fn run_server(cfg: Config) {
 
     let state = AppState::new(cfg);
     notify::spawn_sms_watcher(state.cfg.clone());
+    if !demo {
+        let cfg_rep = state.cfg.clone();
+        tokio::spawn(async move {
+            let rcfg = wifi::load_repeater_config(&cfg_rep);
+            if rcfg.enabled && !rcfg.ssid.trim().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Err(e) = wifi::connect_repeater(&cfg_rep, &rcfg) {
+                        eprintln!("[simctl repeater] auto-connect failed: {}", e);
+                    }
+                })
+                .await;
+            }
+        });
+    }
     let app = api::router(state);
 
     let listener = TcpListener::bind(&listen)

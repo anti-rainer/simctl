@@ -10,7 +10,7 @@ use crate::system::{
     plmn_display_name, BatteryInfo, CellularInfo, MemoryInfo, OperatorEntry, SystemInfo,
     TrafficInfo,
 };
-use crate::wifi::{WifiClient, WifiConfig, WifiStatus};
+use crate::wifi::{RepeaterConfig, RepeaterStatus, ScannedAp, WifiClient, WifiConfig, WifiStatus};
 
 pub struct DemoState {
     pub chip: EuiccChipInfo,
@@ -18,6 +18,7 @@ pub struct DemoState {
     pub notifications: Vec<NotificationInfo>,
     pub messages: Vec<SmsMessage>,
     pub wifi: WifiStatus,
+    pub repeater: RepeaterStatus,
     pub ims: ImsStatus,
     pub notify: NotifyConfig,
     pub plmn: String,
@@ -128,6 +129,23 @@ impl DemoState {
                         active: true,
                     },
                 ],
+            },
+            repeater: RepeaterStatus {
+                enabled: false,
+                connected: false,
+                wpa_state: "DISCONNECTED".into(),
+                ssid: String::new(),
+                bssid: String::new(),
+                freq_mhz: 0,
+                channel: 0,
+                rssi_dbm: None,
+                ip: String::new(),
+                netmask: String::new(),
+                gateway: String::new(),
+                dns: Vec::new(),
+                iface: "wlan0-vxd".into(),
+                subnet_conflict: false,
+                config: RepeaterConfig::default(),
             },
             ims: ImsStatus {
                 running: true,
@@ -333,5 +351,37 @@ impl DemoState {
         };
         self.messages.insert(0, msg.clone());
         Ok(msg)
+    }
+
+    pub fn scan_repeater(&self) -> Vec<ScannedAp> {
+        vec![
+            ScannedAp {
+                bssid: "02:00:00:00:aa:01".into(),
+                ssid: "Office_2.4G".into(),
+                freq_mhz: 2412,
+                channel: 1,
+                rssi_dbm: -46,
+                signal_pct: 81,
+                security: "WPA2".into(),
+            },
+            ScannedAp {
+                bssid: "02:00:00:00:aa:02".into(),
+                ssid: "Hotel_Guest".into(),
+                freq_mhz: 2437,
+                channel: 6,
+                rssi_dbm: -62,
+                signal_pct: 55,
+                security: "OPEN".into(),
+            },
+            ScannedAp {
+                bssid: "02:00:00:00:aa:03".into(),
+                ssid: "Home_Mesh".into(),
+                freq_mhz: 2462,
+                channel: 11,
+                rssi_dbm: -71,
+                signal_pct: 40,
+                security: "WPA/WPA2".into(),
+            },
+        ]
     }
 }
