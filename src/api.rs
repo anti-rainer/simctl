@@ -21,6 +21,7 @@ const INDEX_HTML: &str = include_str!("../web/index.html");
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(index_handler))
+        .route("/at.html", get(index_handler))
         .route("/api/overview", get(overview_handler))
         .route("/api/esim", get(esim_list_handler))
         .route("/api/esim/enable", post(esim_enable_handler))
