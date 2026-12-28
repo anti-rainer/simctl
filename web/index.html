@@ -763,7 +763,29 @@ function saveDns(){
   cellCtrl('dns', {dnsServers: list});
 }
 
-async function loadEsim(retryLeft=0){
+let lastProfiles = [];
+function renderProfiles(profs){
+  lastProfiles = profs || [];
+  $('profCount').textContent = lastProfiles.length;
+  $('navProfCnt').textContent = lastProfiles.length;
+  $('profList').innerHTML = lastProfiles.length ? lastProfiles.map(p => {
+    const en = p.state === 'enabled';
+    const title = p.nickname || p.name || p.provider || '未命名配置';
+    return `<div class="item ${en?'enabled':''}">
+      <div class="item-h">
+        <div><strong>${esc(title)}</strong> <span class="badge ${en?'green':''}">${en?'当前启用':'已停用'}</span> <span class="badge blue">${esc(p.provider||p.class)}</span></div>
+        <span class="mono" style="color:var(--muted)">${esc(maskStr(p.iccid, 5))}</span>
+      </div>
+      <div class="actions">
+        ${en ? `<button class="btn" onclick="profileOp('disable','${esc(p.iccid)}',this)">停用</button>`
+             : `<button class="btn ok" onclick="profileOp('enable','${esc(p.iccid)}',this)">热切到此卡</button>`}
+        <button class="btn" onclick="renameProfile('${esc(p.iccid)}','${esc(p.nickname||'')}')">改备注</button>
+        ${en ? '' : `<button class="btn danger" onclick="deleteProfile('${esc(p.iccid)}')">删除</button>`}
+      </div>
+    </div>`;
+  }).join('') : '<div class="kpi-sub">芯片上暂无配置文件</div>';
+}
+async function loadEsim(retryLeft=0, silentErr=false){
   try{
     const d = await api('/api/esim');
     const c = d.chip || {};
@@ -772,25 +794,7 @@ async function loadEsim(retryLeft=0){
     $('nvramTxt').textContent = `${((c.freeNvramBytes||0)/1024).toFixed(1)} KB`;
     $('smdpTxt').textContent = c.defaultSmdp || '(未配置)';
 
-    const profs = d.profiles || [];
-    $('profCount').textContent = profs.length;
-    $('navProfCnt').textContent = profs.length;
-    $('profList').innerHTML = profs.length ? profs.map(p => {
-      const en = p.state === 'enabled';
-      const title = p.nickname || p.name || p.provider || '未命名配置';
-      return `<div class="item ${en?'enabled':''}">
-        <div class="item-h">
-          <div><strong>${esc(title)}</strong> <span class="badge ${en?'green':''}">${en?'当前启用':'已停用'}</span> <span class="badge blue">${esc(p.provider||p.class)}</span></div>
-          <span class="mono" style="color:var(--muted)">${esc(maskStr(p.iccid, 5))}</span>
-        </div>
-        <div class="actions">
-          ${en ? `<button class="btn" onclick="profileOp('disable','${esc(p.iccid)}',this)">停用</button>`
-               : `<button class="btn ok" onclick="profileOp('enable','${esc(p.iccid)}',this)">热切到此卡</button>`}
-          <button class="btn" onclick="renameProfile('${esc(p.iccid)}','${esc(p.nickname||'')}')">改备注</button>
-          ${en ? '' : `<button class="btn danger" onclick="deleteProfile('${esc(p.iccid)}')">删除</button>`}
-        </div>
-      </div>`;
-    }).join('') : '<div class="kpi-sub">芯片上暂无配置文件</div>';
+    renderProfiles(d.profiles || []);
 
     const notifs = d.notifications || [];
     $('notifCount').textContent = notifs.length;
@@ -803,10 +807,12 @@ async function loadEsim(retryLeft=0){
     return true;
   }catch(e){
     if(retryLeft > 0){
-      setTimeout(() => loadEsim(retryLeft - 1), 3000);
+      setTimeout(() => loadEsim(retryLeft - 1, silentErr), 2000);
       return false;
     }
-    $('profList').innerHTML = `<div class="kpi-sub" style="color:var(--red)">${esc(e.message)}</div>`;
+    if(!silentErr){
+      $('profList').innerHTML = `<div class="kpi-sub" style="color:var(--red)">${esc(e.message)}</div>`;
+    }
     return false;
   }
 }
@@ -816,10 +822,20 @@ async function profileOp(op, iccid, btn){
   try{
     toast(op==='enable' ? '正在热切卡并触发 STK Refresh...' : '正在停用配置...');
     await api('/api/esim/'+op, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iccid,refresh:true})});
-    toast(op==='enable' ? '切卡成功！等待 5 秒刷新卡状态（12 秒后自动重连 VoLTE）' : '已停用');
-    setTimeout(async () => { await loadEsim(3); await loadOverview(true); }, op==='enable' ? 5000 : 1500);
+    // Instant UI refresh immediately on APDU success
+    if(lastProfiles.length){
+      lastProfiles = lastProfiles.map(p => ({
+        ...p,
+        state: op==='enable' ? (p.iccid===iccid ? 'enabled' : 'disabled') : (p.iccid===iccid ? 'disabled' : p.state)
+      }));
+      renderProfiles(lastProfiles);
+    }
+    toast(op==='enable' ? '切卡成功！正在实时同步芯片与基带状态...' : '已停用，正在同步状态...');
+    loadOverview(true);
+    setTimeout(async () => { await loadEsim(4, true); await loadOverview(true); }, 1500);
     if(op==='enable'){
-      setTimeout(async () => { await loadEsim(1); await loadOverview(true); }, 14000);
+      setTimeout(async () => { await loadEsim(2, true); await loadOverview(true); }, 5500);
+      setTimeout(async () => { await loadEsim(1, true); await loadOverview(true); }, 13500);
     }
   }catch(e){
     toast(e.message, true);
