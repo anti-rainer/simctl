@@ -45,6 +45,25 @@ mod u10s_syscall_fix {
         a6: libc::c_long,
     ) -> libc::c_long {
         if num == 384 {
+            // Probe with a real 1-byte buffer if caller passed len=0 (as getrandom v0.2 does
+            // during its feature-detection probe) so Linux 3.4's bogus 0 return is caught!
+            if a2 == 0 {
+                let mut probe = 0u8;
+                let pr = __real_syscall(
+                    384,
+                    &mut probe as *mut u8 as libc::c_long,
+                    1,
+                    1, // GRND_NONBLOCK
+                    0,
+                    0,
+                    0,
+                );
+                if pr <= 0 {
+                    *libc::__errno_location() = libc::ENOSYS;
+                    return -1;
+                }
+                return 0;
+            }
             let r = __real_syscall(num, a1, a2, a3, a4, a5, a6);
             if r == 0 && a2 > 0 {
                 *libc::__errno_location() = libc::ENOSYS;
