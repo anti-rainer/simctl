@@ -1,5 +1,7 @@
 # SimCtl
 
+**English** | [简体中文](README_CN.md)
+
 Ultra-lightweight **Rust + Axum** eSIM (GSMA SGP.22), cellular operator/band/APN/DNS, SMS + OTP + HTTPS forwarding, Wi-Fi 6, and pure-software **VoLTE / VoWiFi** management console built for **24 MB RAM ZTE U10S (`ZX297520V3`)** pocket 4G hotspots.
 
 - **~1.8 MB** static Rust Axum binary (`VmRSS ~980 KB`) + **154 KB** pure-C VoLTE/VoWiFi engine (`VmRSS ~190 KB`)
