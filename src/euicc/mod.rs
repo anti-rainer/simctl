@@ -84,6 +84,25 @@ pub fn set_nickname(at: &AtClient, iccid: &str, nickname: &str) -> Result<u64, S
     es10::set_nickname(&sess, iccid, nickname)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationProcessResult {
+    pub seq_number: u64,
+    pub operation: String,
+    pub address: String,
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchNotificationOutcome {
+    pub total: usize,
+    pub succeeded: usize,
+    pub failed: usize,
+    pub results: Vec<NotificationProcessResult>,
+}
+
 pub async fn process_notification(
     at: &AtClient,
     seq: u64,
@@ -107,6 +126,52 @@ pub async fn process_notification(
         let _ = es10::remove_notification(&sess, seq);
     }
     Ok(addr)
+}
+
+pub async fn process_all_notifications(
+    at: &AtClient,
+    remove_after: bool,
+) -> Result<BatchNotificationOutcome, String> {
+    let list = {
+        let sess = ApduSession::open(at, DEFAULT_ISDR_AID)?;
+        es10::list_notifications(&sess)?
+    };
+    let total = list.len();
+    let mut succeeded = 0usize;
+    let mut failed = 0usize;
+    let mut results = Vec::with_capacity(total);
+
+    for n in list {
+        match process_notification(at, n.seq_number, remove_after).await {
+            Ok(addr) => {
+                succeeded += 1;
+                results.push(NotificationProcessResult {
+                    seq_number: n.seq_number,
+                    operation: n.operation,
+                    address: addr,
+                    ok: true,
+                    error: None,
+                });
+            }
+            Err(e) => {
+                failed += 1;
+                results.push(NotificationProcessResult {
+                    seq_number: n.seq_number,
+                    operation: n.operation,
+                    address: n.address,
+                    ok: false,
+                    error: Some(e),
+                });
+            }
+        }
+    }
+
+    Ok(BatchNotificationOutcome {
+        total,
+        succeeded,
+        failed,
+        results,
+    })
 }
 
 /// Execute complete SGP.22 profile download (ES10b + ES9+ HTTPS SM-DP+ + BPP load).

@@ -277,7 +277,10 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
               <div id="profList"><div class="kpi-sub">加载中...</div></div>
             </div>
             <div class="card">
-              <div class="card-h"><h2>待处理通知 (<span id="notifCount">0</span>)</h2></div>
+              <div class="card-h">
+                <h2>待处理通知 (<span id="notifCount">0</span>)</h2>
+                <button class="btn primary" id="btnProcessAllNotifs" style="display:none" onclick="processAllNotifs()">一键上报全部</button>
+              </div>
               <div id="notifList"><div class="kpi-sub">无待处理通知</div></div>
             </div>
           </div>
@@ -791,6 +794,7 @@ async function loadEsim(){
 
     const notifs = d.notifications || [];
     $('notifCount').textContent = notifs.length;
+    $('btnProcessAllNotifs').style.display = notifs.length ? 'inline-flex' : 'none';
     $('notifList').innerHTML = notifs.length ? notifs.map(n => `
       <div class="item"><div class="item-h">
         <span>#${n.seqNumber} · <span class="badge blue">${esc(n.operation)}</span> · <span class="mono">${esc(maskStr(n.iccid||'',4))}</span></span>
@@ -829,6 +833,25 @@ async function downloadProfile(){
 async function processNotif(seq){
   try{ await api('/api/esim/notification/process', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seqNumber:seq,remove:true})}); toast(`通知 #${seq} 已处理`); loadEsim(); }
   catch(e){ toast(e.message, true); }
+}
+async function processAllNotifs(){
+  const btn = $('btnProcessAllNotifs');
+  btn.disabled = true; btn.textContent = '批量上报中...';
+  try{
+    const r = await fetch('/api/esim/notification/process-all', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({remove:true})});
+    const d = await r.json();
+    if(!r.ok) throw new Error(d.error || '批量上报失败');
+    if(d.total === 0){
+      toast('没有待处理通知');
+    }else if(d.failed === 0){
+      toast(`全部 ${d.succeeded} 条通知已上报并清理`);
+    }else{
+      const firstErr = (d.results||[]).find(x => !x.ok);
+      toast(`成功 ${d.succeeded} 条，失败 ${d.failed} 条${firstErr ? ` (#${firstErr.seqNumber}: ${firstErr.error})` : ''}`, true);
+    }
+    loadEsim();
+  }catch(e){ toast(e.message, true); }
+  finally{ btn.disabled = false; btn.textContent = '一键上报全部'; }
 }
 
 async function loadSms(){

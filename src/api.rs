@@ -30,6 +30,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/esim/nickname", post(esim_nickname_handler))
         .route("/api/esim/download", post(esim_download_handler))
         .route("/api/esim/notification/process", post(esim_notif_handler))
+        .route("/api/esim/notification/process-all", post(esim_notif_all_handler))
         .route("/api/cellular/scan", get(cellular_scan_handler))
         .route("/api/cellular/operator", post(cellular_operator_handler))
         .route("/api/cellular/control", post(cellular_control_handler))
@@ -285,6 +286,61 @@ async fn esim_notif_handler(
     }
     match euicc::process_notification(&st.at, req.seq_number, req.remove).await {
         Ok(addr) => (StatusCode::OK, Json(json!({ "ok": true, "address": addr }))),
+        Err(e) => err_resp(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NotifAllReq {
+    #[serde(default = "default_true")]
+    remove: bool,
+}
+
+async fn esim_notif_all_handler(
+    State(st): State<AppState>,
+    req: Option<Json<NotifAllReq>>,
+) -> impl IntoResponse {
+    let remove = req.map(|Json(r)| r.remove).unwrap_or(true);
+    if st.cfg.demo {
+        let mut d = st.demo.lock().unwrap();
+        let results: Vec<euicc::NotificationProcessResult> = d
+            .notifications
+            .iter()
+            .map(|n| euicc::NotificationProcessResult {
+                seq_number: n.seq_number,
+                operation: n.operation.clone(),
+                address: n.address.clone(),
+                ok: true,
+                error: None,
+            })
+            .collect();
+        let total = results.len();
+        if remove {
+            d.notifications.clear();
+        }
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "total": total,
+                "succeeded": total,
+                "failed": 0,
+                "results": results,
+            })),
+        );
+    }
+    match euicc::process_all_notifications(&st.at, remove).await {
+        Ok(out) => (
+            StatusCode::OK,
+            Json(json!({
+                "ok": out.failed == 0,
+                "total": out.total,
+                "succeeded": out.succeeded,
+                "failed": out.failed,
+                "results": out.results,
+            })),
+        ),
         Err(e) => err_resp(e),
     }
 }
