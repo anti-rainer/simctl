@@ -14,8 +14,50 @@ mod wifi;
 use config::{AppState, Config};
 use tokio::net::TcpListener;
 
-fn parse_args() -> Config {
+/// Workaround for ZTE U10S custom Linux 3.4.110-rt140 kernel:
+/// Syscall 384 (SYS_getrandom on Linux 3.17+) returns 0 instead of -ENOSYS,
+/// causing Rust std / getrandom loops to spin forever at 100% CPU.
+/// When linked with `-C link-arg=--wrap=syscall`, convert `0` on non-empty
+/// getrandom into `-1` + `ENOSYS` so callers fall back cleanly to `/dev/urandom`.
+#[cfg(all(target_os = "linux", target_arch = "arm", feature = "u10s-wrap-syscall"))]
+mod u10s_syscall_fix {
+    extern "C" {
+        fn __real_syscall(
+            num: libc::c_long,
+            a1: libc::c_long,
+            a2: libc::c_long,
+            a3: libc::c_long,
+            a4: libc::c_long,
+            a5: libc::c_long,
+            a6: libc::c_long,
+        ) -> libc::c_long;
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn __wrap_syscall(
+        num: libc::c_long,
+        a1: libc::c_long,
+        a2: libc::c_long,
+        a3: libc::c_long,
+        a4: libc::c_long,
+        a5: libc::c_long,
+        a6: libc::c_long,
+    ) -> libc::c_long {
+        if num == 384 {
+            let r = __real_syscall(num, a1, a2, a3, a4, a5, a6);
+            if r == 0 && a2 > 0 {
+                *libc::__errno_location() = libc::ENOSYS;
+                return -1;
+            }
+            return r;
+        }
+        __real_syscall(num, a1, a2, a3, a4, a5, a6)
+    }
+}
+
+fn parse_args() -> (Config, bool) {
     let mut cfg = Config::default();
+    let mut daemon = false;
     let args: Vec<String> = std::env::args().collect();
     let mut i = 1;
     while i < args.len() {
@@ -28,6 +70,7 @@ fn parse_args() -> Config {
                        --at <dev>             AT rpmsg/serial device for simctl (default: /dev/rpm2)\n\
                        --ims-at <dev>         AT device for u10s-ims engine (default: /dev/rpm1)\n\
                        --ims-bin <path>       Path to u10s-ims binary (default: /zfota/u10s-ims)\n\
+                       --daemon               Fork to background (POSIX)\n\
                        --demo                 Run with interactive mock hardware state\n",
                     env!("CARGO_PKG_VERSION")
                 );
@@ -49,6 +92,9 @@ fn parse_args() -> Config {
                 i += 1;
                 cfg.ims_bin = args[i].clone();
             }
+            "--daemon" => {
+                daemon = true;
+            }
             "--demo" => {
                 cfg.demo = true;
             }
@@ -56,12 +102,40 @@ fn parse_args() -> Config {
         }
         i += 1;
     }
-    cfg
+    (cfg, daemon)
+}
+
+#[cfg(unix)]
+fn daemonize() {
+    unsafe {
+        let pid = libc::fork();
+        if pid > 0 {
+            libc::_exit(0);
+        }
+        if pid == 0 {
+            libc::setsid();
+            libc::signal(libc::SIGHUP, libc::SIG_IGN);
+            let devnull = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY);
+            if devnull >= 0 {
+                libc::dup2(devnull, 0);
+                if devnull > 2 {
+                    libc::close(devnull);
+                }
+            }
+        }
+    }
 }
 
 // Parse CLI flags first, then start a single-threaded Tokio runtime for 24MB RAM ZTE U10S.
 fn main() {
-    let cfg = parse_args();
+    let (cfg, daemon) = parse_args();
+    #[cfg(unix)]
+    if daemon {
+        daemonize();
+    }
+    #[cfg(not(unix))]
+    let _ = daemon;
+
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

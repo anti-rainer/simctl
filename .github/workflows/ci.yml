@@ -27,10 +27,10 @@ jobs:
           python3 -m ziglang version
       - name: Build simctl (Pure soft-float Rust Axum static ARM musl)
         env:
-          RUSTFLAGS: "-C linker=rust-lld -C target-feature=+crt-static"
+          RUSTFLAGS: "-C linker=rust-lld -C target-feature=+crt-static -C link-arg=--wrap=syscall"
         run: |
           mkdir -p dist
-          cargo build --release --target arm-unknown-linux-musleabi
+          cargo build --release --features u10s-wrap-syscall --target arm-unknown-linux-musleabi
           cp target/arm-unknown-linux-musleabi/release/simctl dist/simctl-arm-musleabi
           ls -lh dist/simctl-arm-musleabi
           readelf -A dist/simctl-arm-musleabi | tee /tmp/arm_attrs.txt

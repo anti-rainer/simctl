@@ -6,6 +6,10 @@ description = "Ultra-lightweight Rust Axum eSIM (SGP.22), SMS, Wi-Fi & VoLTE/VoW
 license = "MIT"
 repository = "https://github.com/atopos31/simctl"
 
+[features]
+default = []
+u10s-wrap-syscall = []
+
 [dependencies]
 # Single-threaded minimal async runtime for 24MB RAM embedded Linux
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "process", "macros", "signal"] }
