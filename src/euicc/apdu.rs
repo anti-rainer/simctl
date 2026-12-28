@@ -93,7 +93,7 @@ impl<'a> ApduSession<'a> {
                 apdu.push(0x00); // Le
             }
             let (data, sw1, sw2) = self.transmit(&apdu)?;
-            if sw1 != 0x90 || sw2 != 0x00 {
+            if !is_apdu_success(sw1, sw2) {
                 return Err(format!("ES10x APDU error SW={:02X}{:02X}", sw1, sw2));
             }
             last_resp = data;
@@ -154,4 +154,27 @@ fn parse_csim_bytes(resp: &str) -> Result<Vec<u8>, String> {
         .take_while(|c| c.is_ascii_hexdigit())
         .collect();
     hex_to_bytes(&hex)
+}
+
+/// ISO-7816 / ETSI TS 102 221 success status words:
+/// - `9000`: Normal completion
+/// - `91XX`: Normal completion with `XX` bytes of proactive UICC (STK) command
+///   pending (e.g. `910B` = STK REFRESH right after `EnableProfile`).
+fn is_apdu_success(sw1: u8, sw2: u8) -> bool {
+    (sw1 == 0x90 && sw2 == 0x00) || sw1 == 0x91
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_apdu_success;
+
+    #[test]
+    fn apdu_success_status_words() {
+        assert!(is_apdu_success(0x90, 0x00));
+        assert!(is_apdu_success(0x91, 0x0B));
+        assert!(is_apdu_success(0x91, 0x20));
+        assert!(!is_apdu_success(0x90, 0x01));
+        assert!(!is_apdu_success(0x6A, 0x82));
+        assert!(!is_apdu_success(0x69, 0x85));
+    }
 }
