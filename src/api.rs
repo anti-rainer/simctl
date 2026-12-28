@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use crate::config::AppState;
 use crate::euicc::{self, DownloadRequest};
 use crate::ims::{self, ImsConfig};
-use crate::sms::{self, SendSmsRequest};
+use crate::notify::{self, NotifyConfig};
+use crate::sms::{self, SendSmsRequest, SmsMessage};
 use crate::system;
 use crate::wifi::{self, WifiConfig};
 
@@ -28,12 +29,19 @@ pub fn router(state: AppState) -> Router {
         .route("/api/esim/nickname", post(esim_nickname_handler))
         .route("/api/esim/download", post(esim_download_handler))
         .route("/api/esim/notification/process", post(esim_notif_handler))
-        .route("/api/sms", get(sms_list_handler))
+        .route("/api/cellular/scan", get(cellular_scan_handler))
+        .route("/api/cellular/operator", post(cellular_operator_handler))
+        .route("/api/cellular/control", post(cellular_control_handler))
+        .route("/api/sms", get(sms_list_handler).delete(sms_clear_handler))
         .route("/api/sms/send", post(sms_send_handler))
         .route("/api/sms/reinit", post(sms_reinit_handler))
         .route("/api/wifi", get(wifi_get_handler).post(wifi_set_handler))
         .route("/api/ims", get(ims_get_handler).post(ims_set_handler))
+        .route("/api/notify", get(notify_get_handler).post(notify_set_handler))
+        .route("/api/notify/test", post(notify_test_handler))
         .route("/api/system/bands", post(bands_set_handler))
+        .route("/api/system/at", post(at_exec_handler))
+        .route("/api/system/reboot", post(reboot_handler))
         .with_state(state)
 }
 
@@ -42,7 +50,10 @@ async fn index_handler() -> Html<&'static str> {
 }
 
 fn err_resp(msg: impl Into<String>) -> (StatusCode, Json<Value>) {
-    (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": msg.into() })))
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({ "ok": false, "error": msg.into() })),
+    )
 }
 
 async fn overview_handler(State(st): State<AppState>) -> impl IntoResponse {
@@ -130,7 +141,6 @@ async fn esim_enable_handler(
     let at = st.at.clone();
     let cfg = st.cfg.clone();
     match tokio::task::spawn_blocking(move || {
-        // Stop stale IMS session from previous SIM before STK refresh
         ims::stop_daemon(&cfg);
         let _ = std::process::Command::new("ifconfig").args(["wan2", "down"]).status();
         euicc::enable_profile(&at, &req.iccid, req.refresh)
@@ -139,7 +149,6 @@ async fn esim_enable_handler(
     {
         Ok(Ok(code)) => {
             if code == 0 && req.refresh {
-                // After SIM finishes STK refresh (~12s), re-init stock SMS & restart IMS for new IMSI
                 let cfg_bg = st.cfg.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_secs(12)).await;
@@ -266,11 +275,117 @@ async fn esim_notif_handler(
         if req.remove {
             d.notifications.retain(|n| n.seq_number != req.seq_number);
         }
-        return (StatusCode::OK, Json(json!({ "ok": true, "address": "smdp.example.net" })));
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "address": "smdp.example.net" })),
+        );
     }
     match euicc::process_notification(&st.at, req.seq_number, req.remove).await {
         Ok(addr) => (StatusCode::OK, Json(json!({ "ok": true, "address": addr }))),
         Err(e) => err_resp(e),
+    }
+}
+
+async fn cellular_scan_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        let d = st.demo.lock().unwrap();
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "operators": d.scan_operators() })),
+        );
+    }
+    let at = st.at.clone();
+    match tokio::task::spawn_blocking(move || system::scan_operators(&at)).await {
+        Ok(Ok(ops)) => (StatusCode::OK, Json(json!({ "ok": true, "operators": ops }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct OperatorReq {
+    mode: String, // "auto" | "manual"
+    plmn: Option<String>,
+    #[serde(default = "default_act")]
+    act: u8,
+}
+
+fn default_act() -> u8 {
+    7
+}
+
+async fn cellular_operator_handler(
+    State(st): State<AppState>,
+    Json(req): Json<OperatorReq>,
+) -> impl IntoResponse {
+    if st.cfg.demo {
+        let mut d = st.demo.lock().unwrap();
+        if req.mode == "auto" {
+            d.cops_mode = 0;
+        } else if let Some(p) = req.plmn {
+            d.cops_mode = 1;
+            d.plmn = p;
+        }
+        return (StatusCode::OK, Json(json!({ "ok": true, "response": "OK" })));
+    }
+    let at = st.at.clone();
+    match tokio::task::spawn_blocking(move || {
+        system::select_operator(&at, &req.mode, req.plmn.as_deref(), req.act)
+    })
+    .await
+    {
+        Ok(Ok(r)) => (StatusCode::OK, Json(json!({ "ok": true, "response": r }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CellularControlReq {
+    action: String, // "data" | "flight" | "reboot_modem" | "apn" | "dns" | "tune_tcp"
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    apn: String,
+    #[serde(default)]
+    pdp_type: String,
+    #[serde(default)]
+    dns_servers: Vec<String>,
+}
+
+async fn cellular_control_handler(
+    State(st): State<AppState>,
+    Json(req): Json<CellularControlReq>,
+) -> impl IntoResponse {
+    if st.cfg.demo {
+        let mut d = st.demo.lock().unwrap();
+        match req.action.as_str() {
+            "data" => d.data_enabled = req.enabled,
+            "flight" => d.flight_mode = req.enabled,
+            "apn" => d.apn = req.apn,
+            "dns" => d.dns_servers = req.dns_servers,
+            _ => {}
+        }
+        return (StatusCode::OK, Json(json!({ "ok": true, "message": "Demo applied" })));
+    }
+
+    let at = st.at.clone();
+    let res = tokio::task::spawn_blocking(move || match req.action.as_str() {
+        "data" => system::set_data_enabled(&at, req.enabled),
+        "flight" => system::set_flight_mode(&at, req.enabled),
+        "reboot_modem" => system::reboot_modem(&at),
+        "apn" => system::set_apn(&at, &req.apn, &req.pdp_type),
+        "dns" => system::set_dns_servers(&req.dns_servers).map(|v| v.join(", ")),
+        "tune_tcp" => system::tune_tcp_buffers().map(|_| "TCP 512KB tuned".into()),
+        other => Err(format!("Unknown action: {}", other)),
+    })
+    .await;
+
+    match res {
+        Ok(Ok(msg)) => (StatusCode::OK, Json(json!({ "ok": true, "message": msg }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
     }
 }
 
@@ -281,6 +396,17 @@ async fn sms_list_handler(State(st): State<AppState>) -> impl IntoResponse {
     }
     let msgs = sms::list_messages(&st.cfg);
     Json(json!({ "ok": true, "messages": msgs }))
+}
+
+async fn sms_clear_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        st.demo.lock().unwrap().messages.clear();
+        return (StatusCode::OK, Json(json!({ "ok": true })));
+    }
+    match sms::clear_messages(&st.cfg) {
+        Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))),
+        Err(e) => err_resp(e),
+    }
 }
 
 async fn sms_send_handler(
@@ -305,10 +431,16 @@ async fn sms_send_handler(
 
 async fn sms_reinit_handler(State(st): State<AppState>) -> impl IntoResponse {
     if st.cfg.demo {
-        return (StatusCode::OK, Json(json!({ "ok": true, "message": "Demo SMS re-initialized" })));
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "message": "Demo SMS re-initialized" })),
+        );
     }
     match sms::trigger_u10s_sms_hot_reinit() {
-        Ok(()) => (StatusCode::OK, Json(json!({ "ok": true, "message": "Sent 0x1009 IPC SMS re-init" }))),
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "message": "Sent 0x1009 IPC SMS re-init" })),
+        ),
         Err(e) => err_resp(e),
     }
 }
@@ -360,7 +492,11 @@ async fn ims_set_handler(
         d.ims.config = req.clone();
         d.ims.mode = req.mode.clone();
         d.ims.running = req.mode != "off";
-        d.ims.state = if req.mode == "off" { "stopped".into() } else { "registered".into() };
+        d.ims.state = if req.mode == "off" {
+            "stopped".into()
+        } else {
+            "registered".into()
+        };
         return (StatusCode::OK, Json(json!({ "ok": true, "ims": d.ims })));
     }
     let cfg = st.cfg.clone();
@@ -371,9 +507,60 @@ async fn ims_set_handler(
     }
 }
 
+async fn notify_get_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        let d = st.demo.lock().unwrap();
+        return Json(json!({ "ok": true, "notify": d.notify }));
+    }
+    Json(json!({ "ok": true, "notify": notify::load_config(&st.cfg) }))
+}
+
+async fn notify_set_handler(
+    State(st): State<AppState>,
+    Json(req): Json<NotifyConfig>,
+) -> impl IntoResponse {
+    if st.cfg.demo {
+        st.demo.lock().unwrap().notify = req.clone();
+        return (StatusCode::OK, Json(json!({ "ok": true, "notify": req })));
+    }
+    match notify::save_config(&st.cfg, &req) {
+        Ok(()) => (StatusCode::OK, Json(json!({ "ok": true, "notify": req }))),
+        Err(e) => err_resp(e),
+    }
+}
+
+async fn notify_test_handler(
+    State(st): State<AppState>,
+    Json(req): Json<NotifyConfig>,
+) -> impl IntoResponse {
+    if st.cfg.demo {
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "response": "Demo test notification sent" })),
+        );
+    }
+    let sample = SmsMessage {
+        id: "test".into(),
+        direction: "in".into(),
+        channel: "ims".into(),
+        peer: "+10005550199".into(),
+        local: "U10S".into(),
+        timestamp: "test".into(),
+        text: "SimCtl test notification. Verification code: 123456".into(),
+        otp: Some("123456".into()),
+    };
+    match notify::forward_sms(&req, &sample).await {
+        Ok(r) => (StatusCode::OK, Json(json!({ "ok": true, "response": r }))),
+        Err(e) => err_resp(e),
+    }
+}
+
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct BandsReq {
     bands: Vec<u8>,
+    #[serde(default = "default_true")]
+    apply_now: bool,
 }
 
 async fn bands_set_handler(
@@ -382,6 +569,11 @@ async fn bands_set_handler(
 ) -> impl IntoResponse {
     if st.cfg.demo {
         let mut d = st.demo.lock().unwrap();
+        d.active_bands = if req.bands.is_empty() {
+            vec![1, 3, 5, 8, 38, 39, 40, 41]
+        } else {
+            req.bands.clone()
+        };
         d.band_mask = if req.bands.is_empty() {
             "149,0,0,0,224,1,0,0,0".into()
         } else {
@@ -390,9 +582,55 @@ async fn bands_set_handler(
         return (StatusCode::OK, Json(json!({ "ok": true, "response": "OK" })));
     }
     let at = st.at.clone();
-    match tokio::task::spawn_blocking(move || system::set_lte_bands(&at, &req.bands)).await {
+    match tokio::task::spawn_blocking(move || system::set_lte_bands(&at, &req.bands, req.apply_now))
+        .await
+    {
+        Ok(Ok(resp)) => (StatusCode::OK, Json(json!({ "ok": true, "response": resp }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct AtReq {
+    cmd: String,
+}
+
+async fn at_exec_handler(
+    State(st): State<AppState>,
+    Json(req): Json<AtReq>,
+) -> impl IntoResponse {
+    let cmd = req.cmd.trim().to_string();
+    if cmd.is_empty() || !cmd.to_ascii_uppercase().starts_with("AT") {
+        return err_resp("Command must start with AT");
+    }
+    if st.cfg.demo {
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "response": format!("{}\r\nOK", cmd) })),
+        );
+    }
+    let at = st.at.clone();
+    match tokio::task::spawn_blocking(move || at.exec(&cmd, 6000)).await {
         Ok(Ok(resp)) => (StatusCode::OK, Json(json!({ "ok": true, "response": resp.trim() }))),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }
+}
+
+async fn reboot_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "message": "Demo reboot simulated" })),
+        );
+    }
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        let _ = std::process::Command::new("reboot").status();
+    });
+    (
+        StatusCode::OK,
+        Json(json!({ "ok": true, "message": "Rebooting ZTE U10S..." })),
+    )
 }

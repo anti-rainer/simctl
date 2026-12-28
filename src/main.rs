@@ -7,6 +7,7 @@ mod config;
 mod demo;
 mod euicc;
 mod ims;
+mod notify;
 mod sms;
 mod system;
 mod wifi;
@@ -149,6 +150,7 @@ async fn run_server(cfg: Config) {
     let at_dev = cfg.at_dev.clone();
 
     let state = AppState::new(cfg);
+    notify::spawn_sms_watcher(state.cfg.clone());
     let app = api::router(state);
 
     let listener = TcpListener::bind(&listen)

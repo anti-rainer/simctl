@@ -27,6 +27,47 @@ pub struct SmsMessage {
     pub local: String,
     pub timestamp: String,
     pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub otp: Option<String>,
+}
+
+/// Extract a likely 4-8 digit verification code (OTP) from SMS text.
+pub fn extract_otp(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let has_hint = lower.contains("code")
+        || lower.contains("otp")
+        || lower.contains("pin")
+        || lower.contains("verify")
+        || text.contains("验证码")
+        || text.contains("校验码")
+        || text.contains("动态码")
+        || text.contains("認證碼")
+        || text.contains("驗證碼");
+    if !has_hint {
+        return None;
+    }
+    let mut cur = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_digit() {
+            cur.push(ch);
+        } else {
+            if (4..=8).contains(&cur.len()) {
+                return Some(cur);
+            }
+            cur.clear();
+        }
+    }
+    if (4..=8).contains(&cur.len()) {
+        Some(cur)
+    } else {
+        None
+    }
+}
+
+pub fn clear_messages(cfg: &Config) -> Result<(), String> {
+    let _ = fs::write(&cfg.ims_sms_log_path, "");
+    let _ = fs::write(&cfg.sent_sms_log_path, "");
+    Ok(())
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -93,6 +134,7 @@ fn parse_log_line(line: &str, idx: usize, dir: &str, default_ch: &str) -> Option
     }
 
     let (peer, local) = if dir == "in" { (from, to) } else { (to, from) };
+    let otp = if dir == "in" { extract_otp(&text) } else { None };
     Some(SmsMessage {
         id: format!("{}-{}", dir, idx + 1),
         direction: dir.into(),
@@ -101,6 +143,7 @@ fn parse_log_line(line: &str, idx: usize, dir: &str, default_ch: &str) -> Option
         local,
         timestamp: ts,
         text,
+        otp,
     })
 }
 
@@ -148,6 +191,7 @@ pub fn send_sms(cfg: &Config, at: &AtClient, req: &SendSmsRequest) -> Result<Sms
         local: "local".into(),
         timestamp: ts,
         text: text.into(),
+        otp: None,
     })
 }
 

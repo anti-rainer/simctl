@@ -4,8 +4,12 @@
 use crate::euicc::es10::{EuiccChipInfo, NotificationInfo, ProfileInfo};
 use crate::euicc::{parse_activation_code, DownloadOutcome, DownloadRequest};
 use crate::ims::{ImsConfig, ImsStatus};
-use crate::sms::{SendSmsRequest, SmsMessage};
-use crate::system::{BatteryInfo, CellularInfo, MemoryInfo, SystemInfo};
+use crate::notify::NotifyConfig;
+use crate::sms::{extract_otp, SendSmsRequest, SmsMessage};
+use crate::system::{
+    plmn_display_name, BatteryInfo, CellularInfo, MemoryInfo, OperatorEntry, SystemInfo,
+    TrafficInfo,
+};
 use crate::wifi::{WifiClient, WifiConfig, WifiStatus};
 
 pub struct DemoState {
@@ -15,6 +19,14 @@ pub struct DemoState {
     pub messages: Vec<SmsMessage>,
     pub wifi: WifiStatus,
     pub ims: ImsStatus,
+    pub notify: NotifyConfig,
+    pub plmn: String,
+    pub cops_mode: u8,
+    pub apn: String,
+    pub dns_servers: Vec<String>,
+    pub data_enabled: bool,
+    pub flight_mode: bool,
+    pub active_bands: Vec<u8>,
     pub band_mask: String,
     pub seq_counter: u64,
 }
@@ -77,7 +89,8 @@ impl DemoState {
                     peer: "+10005550199".into(),
                     local: "+10005550100".into(),
                     timestamp: "2026-12-28 13:35:18".into(),
-                    text: "Test VoLTE — pure user-space Gm ESP on wan2 works!".into(),
+                    text: "Your verification code is 482910. Valid for 5 minutes.".into(),
+                    otp: Some("482910".into()),
                 },
                 SmsMessage {
                     id: "in-2".into(),
@@ -86,7 +99,8 @@ impl DemoState {
                     peer: "555".into(),
                     local: "+10005550100".into(),
                     timestamp: "2026-12-28 11:20:05".into(),
-                    text: "Your verification code is 482910. Valid for 5 minutes.".into(),
+                    text: "Test VoLTE — pure user-space Gm ESP on wan2 works!".into(),
+                    otp: None,
                 },
             ],
             wifi: WifiStatus {
@@ -118,7 +132,7 @@ impl DemoState {
             ims: ImsStatus {
                 running: true,
                 pid: Some(715),
-                rss_kb: 172,
+                rss_kb: 188,
                 mode: "volte".into(),
                 state: "registered".into(),
                 msisdn: "+10005550100".into(),
@@ -133,9 +147,16 @@ impl DemoState {
                     "[SIP] IMS USIM AUTH OK (RES=8B)".into(),
                     "[Gm ESP] spi-s=661402785 port-s=5063 ealg_null=1".into(),
                     "[SIP] REGISTERED 200 OK!! MSISDN=+10005550100 expires=2400s".into(),
-                    "[SMS RECEIVED!!] from=+10005550199 -> Sent 200 OK + RP-ACK -> 202 Accepted".into(),
                 ],
             },
+            notify: NotifyConfig::default(),
+            plmn: "46011".into(),
+            cops_mode: 0,
+            apn: "internet".into(),
+            dns_servers: vec!["1.1.1.1".into(), "8.8.8.8".into()],
+            data_enabled: true,
+            flight_mode: false,
+            active_bands: vec![1, 3],
             band_mask: "5,0,0,0,0,0,0,0,0".into(),
             seq_counter: 43,
         }
@@ -150,10 +171,10 @@ impl DemoState {
             .unwrap_or_default();
         SystemInfo {
             model: "ZTE U10S (Demo Mode)".into(),
-            uptime_sec: 81420,
+            uptime_sec: 84210,
             battery: BatteryInfo {
-                capacity_pct: 84,
-                voltage_mv: 4120,
+                capacity_pct: 91,
+                voltage_mv: 4084,
                 charging: true,
                 status: "Charging".into(),
                 temp_c: 32.5,
@@ -164,21 +185,71 @@ impl DemoState {
                 cached_kb: 2840,
                 swap_total_kb: 12284,
                 swap_free_kb: 11200,
-                self_rss_kb: 1840,
+                self_rss_kb: 880,
+            },
+            traffic: TrafficInfo {
+                rx_bytes: 403_713_824,
+                tx_bytes: 111_836_223,
+                rx_bps: 1_048_576,
+                tx_bps: 196_608,
+                wan_ipv4: "100.64.0.10".into(),
+                wan_ipv6: "2001:db8:wan::10".into(),
             },
             cellular: CellularInfo {
                 imsi: "001010000000001".into(),
                 iccid: active_iccid,
-                plmn: "00101".into(),
+                imei: "860000000000001".into(),
+                plmn: self.plmn.clone(),
+                operator_name: plmn_display_name(&self.plmn, ""),
+                cops_mode: self.cops_mode,
                 tac: "1A2B".into(),
                 cell_id: "0123456".into(),
-                rsrp_dbm: -86,
-                rsrq_db: -9,
-                sinr_db: 18,
+                rsrp_dbm: -82,
+                rsrq_db: -8,
+                sinr_db: 19,
+                signal_pct: 76,
                 band_mask: self.band_mask.clone(),
+                active_bands: self.active_bands.clone(),
                 net_type: "4G LTE".into(),
+                roaming: true,
+                data_enabled: self.data_enabled,
+                flight_mode: self.flight_mode,
+                apn: self.apn.clone(),
+                dns_servers: self.dns_servers.clone(),
             },
         }
+    }
+
+    pub fn scan_operators(&self) -> Vec<OperatorEntry> {
+        vec![
+            OperatorEntry {
+                status: if self.plmn == "46011" { "current".into() } else { "available".into() },
+                long_name: "CHN-CT".into(),
+                short_name: "CT".into(),
+                display_name: plmn_display_name("46011", "CHN-CT"),
+                plmn: "46011".into(),
+                act: 7,
+                act_name: "4G LTE".into(),
+            },
+            OperatorEntry {
+                status: if self.plmn == "46001" { "current".into() } else { "available".into() },
+                long_name: "CHN-UNICOM".into(),
+                short_name: "UNICOM".into(),
+                display_name: plmn_display_name("46001", "CHN-UNICOM"),
+                plmn: "46001".into(),
+                act: 7,
+                act_name: "4G LTE".into(),
+            },
+            OperatorEntry {
+                status: if self.plmn == "46000" { "current".into() } else { "available".into() },
+                long_name: "CHINA MOBILE".into(),
+                short_name: "CMCC".into(),
+                display_name: plmn_display_name("46000", "CHINA MOBILE"),
+                plmn: "46000".into(),
+                act: 7,
+                act_name: "4G LTE".into(),
+            },
+        ]
     }
 
     pub fn enable_profile(&mut self, iccid: &str) -> Result<(), String> {
@@ -186,11 +257,7 @@ impl DemoState {
             return Err("Profile not found".into());
         }
         for p in &mut self.profiles {
-            p.state = if p.iccid == iccid {
-                "enabled".into()
-            } else {
-                "disabled".into()
-            };
+            p.state = if p.iccid == iccid { "enabled".into() } else { "disabled".into() };
         }
         Ok(())
     }
@@ -262,6 +329,7 @@ impl DemoState {
             local: self.ims.msisdn.clone(),
             timestamp: "2026-12-28 22:15:00".into(),
             text: req.text.trim().into(),
+            otp: extract_otp(req.text.trim()),
         };
         self.messages.insert(0, msg.clone());
         Ok(msg)

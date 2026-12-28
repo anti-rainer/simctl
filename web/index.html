@@ -3,308 +3,526 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>SimCtl · ZTE U10S</title>
+<title>SimCtl · U10S Console</title>
 <style>
 :root{
-  --bg:#090d16;--panel:#111827;--panel2:#0d1320;--border:#1e293b;
-  --text:#f1f5f9;--muted:#94a3b8;--accent:#38bdf8;--accent2:#22c55e;
-  --warn:#f59e0b;--danger:#ef4444;--r:12px;
+  --bg:#0b1120;--bg2:#0f172a;--panel:#131c31;--panel2:#0d1424;--border:#1e293b;
+  --text:#f1f5f9;--muted:#94a3b8;--accent:#38bdf8;--accent-soft:rgba(56,189,248,.14);
+  --green:#22c55e;--green-soft:rgba(34,197,94,.16);--amber:#f59e0b;--amber-soft:rgba(245,158,11,.16);
+  --red:#ef4444;--red-soft:rgba(239,68,68,.16);--r:12px;--shadow:0 4px 20px rgba(0,0,0,.22);
 }
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh;padding-bottom:40px}
-.wrap{max-width:960px;margin:0 auto;padding:14px}
-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:var(--panel);border:1px solid var(--border);border-radius:var(--r);margin-bottom:12px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:10px}
-.logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#0ea5e9,#22c55e);display:grid;place-items:center;font-weight:800;color:#05101c;font-size:15px}
-.title h1{font-size:16px;letter-spacing:.4px}
-.title small{color:var(--muted);font-size:11px;display:block}
-.pills{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.pill{background:var(--panel2);border:1px solid var(--border);padding:4px 9px;border-radius:999px;font-size:12px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
-.dot.ok{background:var(--accent2);box-shadow:0 0 8px var(--accent2)}
-.dot.warn{background:var(--warn)}
-.dot.err{background:var(--danger)}
-nav{display:flex;gap:6px;overflow-x:auto;padding:4px;background:var(--panel);border:1px solid var(--border);border-radius:var(--r);margin-bottom:14px}
-nav button{flex:1;min-width:86px;background:transparent;border:0;color:var(--muted);padding:9px 12px;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;transition:.15s;white-space:nowrap}
-nav button.active{background:var(--accent);color:#04101d}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:12px}
-.card h2{font-size:14px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.kv{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04);font-size:13px;gap:10px}
+html.light{
+  --bg:#f1f5f9;--bg2:#ffffff;--panel:#ffffff;--panel2:#f8fafc;--border:#e2e8f0;
+  --text:#0f172a;--muted:#64748b;--accent:#0284c7;--accent-soft:rgba(2,132,199,.12);
+  --green:#16a34a;--green-soft:rgba(22,163,74,.12);--amber:#d97706;--amber-soft:rgba(217,119,6,.12);
+  --red:#dc2626;--red-soft:rgba(220,38,38,.12);--shadow:0 4px 16px rgba(15,23,42,.06);
+}
+*{box-sizing:border-box;margin:0;padding:0;scrollbar-width:none;-ms-overflow-style:none}
+*::-webkit-scrollbar{display:none;width:0;height:0}
+html,body{height:100dvh;width:100vw;overflow:hidden;background:var(--bg);color:var(--text);font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+
+/* Fixed App Shell: Sidebar + Right Column */
+.shell{display:grid;grid-template-columns:224px minmax(0,1fr);height:100dvh;width:100vw;overflow:hidden}
+aside{background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;height:100dvh;overflow:hidden;z-index:30;transition:transform .2s ease}
+.brand{display:flex;align-items:center;gap:10px;padding:16px 16px 14px;border-bottom:1px solid var(--border);flex-shrink:0}
+.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#0ea5e9,#22c55e);display:grid;place-items:center;font-weight:800;color:#04101c;font-size:14px;flex-shrink:0}
+.brand h1{font-size:15px;font-weight:700;letter-spacing:.3px;display:flex;align-items:center;gap:6px}
+.brand small{font-size:11px;color:var(--muted);display:block;margin-top:1px}
+.nav{flex:1;overflow-y:auto;padding:10px 10px 14px;display:flex;flex-direction:column;gap:3px}
+.nav-sec{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);padding:10px 10px 4px}
+.nav button{display:flex;align-items:center;gap:10px;width:100%;background:transparent;border:0;color:var(--muted);padding:9px 11px;border-radius:9px;cursor:pointer;font-size:13px;font-weight:600;text-align:left;transition:.15s}
+.nav button:hover{background:var(--panel2);color:var(--text)}
+.nav button.active{background:var(--accent-soft);color:var(--accent)}
+.nav .ic{width:18px;text-align:center;font-size:14px;flex-shrink:0}
+.nav .cnt{margin-left:auto;font-size:11px;padding:1px 6px;border-radius:99px;background:var(--panel2);color:var(--muted)}
+.nav button.active .cnt{background:var(--accent);color:#04101d}
+.side-foot{padding:10px 14px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;flex-shrink:0}
+
+/* Right Main Workspace */
+.main{display:flex;flex-direction:column;height:100dvh;min-width:0;overflow:hidden}
+.topbar{height:56px;flex-shrink:0;background:var(--bg2);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:10px}
+.top-left{display:flex;align-items:center;gap:10px;min-width:0}
+.menu-btn{display:none;background:var(--panel2);border:1px solid var(--border);color:var(--text);width:34px;height:34px;border-radius:8px;cursor:pointer;font-size:16px}
+.page-title{font-size:15px;font-weight:700;white-space:nowrap}
+.top-pills{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;overflow-x:auto}
+.pill{background:var(--panel2);border:1px solid var(--border);padding:4px 9px;border-radius:999px;font-size:12px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex-shrink:0}
+.icon-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);height:30px;padding:0 9px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex-shrink:0}
+.icon-btn:hover{border-color:var(--accent)}
+.icon-btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.dot.ok{background:var(--green);box-shadow:0 0 8px var(--green)}
+.dot.warn{background:var(--amber)}
+.dot.err{background:var(--red)}
+
+/* Stage: internal invisible scroll only when needed */
+.stage{flex:1;overflow-y:auto;padding:14px 16px 20px;min-height:0}
+.page{display:none;max-width:1180px;margin:0 auto;animation:fade .14s ease}
+.page.active{display:block}
+@keyframes fade{from{opacity:.4;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+/* Cards & Grids */
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.g-split{display:grid;grid-template-columns:340px minmax(0,1fr);gap:12px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:var(--r);padding:14px;box-shadow:var(--shadow);margin-bottom:12px}
+.g4 .card,.g3 .card,.g2 .card{margin-bottom:0}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.card-h h2{font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:7px}
+.kpi-lbl{font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
+.kpi-val{font-size:21px;font-weight:800;margin:5px 0 3px;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-sub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:6px;background:var(--panel2);border-radius:99px;overflow:hidden;margin-top:8px}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--green));border-radius:99px;transition:width .3s}
+
+.kv{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:12.5px;gap:10px}
 .kv:last-child{border:0}
-.kv span:first-child{color:var(--muted)}
+.kv>span:first-child{color:var(--muted);flex-shrink:0}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;word-break:break-all}
-.stat-val{font-size:22px;font-weight:700;margin:4px 0}
-.stat-sub{font-size:12px;color:var(--muted)}
-.btn{background:#1e293b;color:var(--text);border:1px solid #334155;padding:7px 12px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600;transition:.15s}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:700;background:var(--panel2);color:var(--muted);border:1px solid var(--border)}
+.badge.green{background:var(--green-soft);color:var(--green);border-color:transparent}
+.badge.blue{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.badge.amber{background:var(--amber-soft);color:var(--amber);border-color:transparent}
+.badge.red{background:var(--red-soft);color:var(--red);border-color:transparent}
+
+/* Form & Buttons */
+.frow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px}
+label.lbl{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px;font-weight:600}
+input,select,textarea{width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:8px;font-size:13px;outline:none;transition:.15s}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--border);padding:7px 12px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600;transition:.15s;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);color:#04101d;border-color:var(--accent)}
-.btn.ok{background:rgba(34,197,94,.16);color:#86efac;border-color:rgba(34,197,94,.4)}
-.btn.danger{background:rgba(239,68,68,.16);color:#fca5a5;border-color:rgba(239,68,68,.4)}
+.btn.ok{background:var(--green-soft);color:var(--green);border-color:rgba(34,197,94,.35)}
+.btn.warn{background:var(--amber-soft);color:var(--amber);border-color:rgba(245,158,11,.35)}
+.btn.danger{background:var(--red-soft);color:var(--red);border-color:rgba(239,68,68,.35)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
-input,select,textarea{width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:8px;font-size:13px;outline:none}
-input:focus,select:focus,textarea:focus{border-color:var(--accent)}
-label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
-.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:10px}
-.item{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px}
-.item.enabled{border-color:rgba(34,197,94,.55);background:rgba(34,197,94,.05)}
-.item-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
-.badge{display:inline-block;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:700;background:#1e293b;color:var(--muted)}
-.badge.green{background:rgba(34,197,94,.18);color:#86efac}
-.badge.blue{background:rgba(56,189,248,.18);color:#7dd3fc}
-.badge.amber{background:rgba(245,158,11,.18);color:#fcd34d}
-.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-pre.log{background:#05080f;border:1px solid var(--border);border-radius:8px;padding:10px;font:11.5px/1.45 ui-monospace,monospace;color:#cbd5e1;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all}
-.toast{position:fixed;bottom:16px;right:16px;background:#0f172a;border:1px solid var(--accent);color:var(--text);padding:10px 14px;border-radius:10px;font-size:13px;z-index:99;display:none;max-width:340px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
-.tab{display:none}.tab.active{display:block}
-.chk-grid{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
-.chk{display:inline-flex;align-items:center;gap:5px;background:var(--panel2);border:1px solid var(--border);padding:5px 9px;border-radius:8px;font-size:12px;cursor:pointer}
+.actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+
+/* Toggle Switch Tiles */
+.sw-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.sw-tile{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;transition:.15s}
+.sw-tile:hover{border-color:var(--accent)}
+.sw-tile.on{border-color:rgba(34,197,94,.45);background:var(--green-soft)}
+.sw-tile strong{display:block;font-size:12.5px}
+.sw-tile small{color:var(--muted);font-size:11px}
+
+/* List Items */
+.item{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:11px 12px;margin-bottom:8px}
+.item:last-child{margin-bottom:0}
+.item.enabled{border-color:rgba(34,197,94,.55);background:var(--green-soft)}
+.item-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px}
+.chk-grid{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0}
+.chk{display:inline-flex;align-items:center;gap:5px;background:var(--panel2);border:1px solid var(--border);padding:5px 10px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer}
 .chk input{width:auto}
+.chk.sel{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.otp-chip{display:inline-flex;align-items:center;gap:5px;margin-top:6px;padding:4px 9px;border-radius:7px;background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);font:700 12px ui-monospace,monospace;cursor:pointer}
+pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-radius:9px;padding:10px 12px;font:11.5px/1.45 ui-monospace,monospace;max-height:240px;overflow-y:auto;white-space:pre-wrap;word-break:break-all}
+.toast{position:fixed;bottom:16px;right:16px;background:var(--bg2);border:1px solid var(--accent);color:var(--text);padding:10px 14px;border-radius:10px;font-size:12.5px;font-weight:600;z-index:99;display:none;max-width:360px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:25}
+
+@media (max-width: 860px){
+  .shell{grid-template-columns:1fr}
+  aside{position:fixed;left:0;top:0;bottom:0;width:236px;transform:translateX(-100%)}
+  aside.open{transform:none}
+  .backdrop.open{display:block}
+  .menu-btn{display:inline-grid;place-items:center}
+  .g4,.g3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g2,.g-split{grid-template-columns:1fr}
+  .hide-sm{display:none!important}
+}
+@media (max-width: 520px){
+  .g4,.g3{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
+<div class="backdrop" id="backdrop" onclick="toggleDrawer(false)"></div>
+<div class="shell">
+  <!-- LEFT SIDEBAR -->
+  <aside id="sidebar">
     <div class="brand">
       <div class="logo">SC</div>
-      <div class="title">
+      <div>
         <h1>SimCtl <span id="demoTag" class="badge amber" style="display:none">DEMO</span></h1>
-        <small id="modelTxt">ZTE U10S · 24MB Pocket eSIM &amp; VoLTE</small>
+        <small id="sideModel">ZTE U10S · 24MB</small>
       </div>
     </div>
-    <div class="pills">
-      <span class="pill"><span id="imsDot" class="dot"></span><span id="imsPill">IMS --</span></span>
-      <span class="pill" id="batPill">🔋 --%</span>
-      <span class="pill" id="ramPill">RAM --</span>
-      <button class="btn" onclick="refreshAll()">刷新</button>
+    <div class="nav">
+      <div class="nav-sec">总览</div>
+      <button class="active" data-page="dash" onclick="go('dash',this)"><span class="ic">📊</span>仪表盘</button>
+      <div class="nav-sec">卡与网络</div>
+      <button data-page="esim" onclick="go('esim',this)"><span class="ic">🧩</span>eSIM 管理<span class="cnt" id="navProfCnt">0</span></button>
+      <button data-page="cell" onclick="go('cell',this)"><span class="ic">📡</span>蜂窝与运营商</button>
+      <button data-page="ims" onclick="go('ims',this)"><span class="ic">📞</span>VoLTE / VoWiFi</button>
+      <button data-page="wifi" onclick="go('wifi',this)"><span class="ic">📶</span>Wi-Fi 热点<span class="cnt" id="navCliCnt">0</span></button>
+      <div class="nav-sec">消息与系统</div>
+      <button data-page="sms" onclick="go('sms',this)"><span class="ic">💬</span>短信收发<span class="cnt" id="navSmsCnt">0</span></button>
+      <button data-page="sys" onclick="go('sys',this)"><span class="ic">🔔</span>通知转发与工具</button>
     </div>
-  </header>
-
-  <nav>
-    <button class="active" onclick="switchTab('esim',this)">eSIM 切卡/写卡</button>
-    <button onclick="switchTab('sms',this)">短信收发</button>
-    <button onclick="switchTab('ims',this)">VoLTE / VoWiFi</button>
-    <button onclick="switchTab('wifi',this)">Wi-Fi 管理</button>
-    <button onclick="switchTab('sys',this)">设备与频段</button>
-  </nav>
-
-  <!-- TAB 1: eSIM -->
-  <section id="tab-esim" class="tab active">
-    <div class="card">
-      <h2>
-        <span>eUICC 芯片状态</span>
-        <button class="btn" onclick="loadEsim()">重读芯片</button>
-      </h2>
-      <div class="kv"><span>EID</span><span class="mono" id="eidTxt">--</span></div>
-      <div class="kv"><span>规范 / 固件</span><span id="fwTxt">--</span></div>
-      <div class="kv"><span>剩余 NVRAM</span><span id="nvramTxt">--</span></div>
-      <div class="kv"><span>默认 SM-DP+</span><span class="mono" id="smdpTxt">--</span></div>
+    <div class="side-foot">
+      <span id="footUp">运行 --h</span>
+      <span id="footRss">RSS --KB</span>
     </div>
+  </aside>
 
-    <div class="card">
-      <h2>写入新 eSIM（GSMA SGP.22）</h2>
-      <div class="row">
-        <div>
-          <label>激活码（LPA:1$&lt;SM-DP+&gt;$&lt;MatchingID&gt;）</label>
-          <input id="lpaCode" placeholder="LPA:1$smdp.example.com$MATCHING-ID">
-        </div>
-        <div>
-          <label>确认码（可选）</label>
-          <input id="lpaCc" placeholder="留空则不需要">
-        </div>
+  <!-- RIGHT MAIN -->
+  <div class="main">
+    <header class="topbar">
+      <div class="top-left">
+        <button class="menu-btn" onclick="toggleDrawer()">☰</button>
+        <div class="page-title" id="pageTitle">仪表盘</div>
+        <span class="pill hide-sm"><span id="topOpDot" class="dot"></span><span id="topOpTxt">加载中...</span></span>
       </div>
-      <button class="btn primary" id="btnDownload" onclick="downloadProfile()">下载并写入 eUICC</button>
-    </div>
-
-    <div class="card">
-      <h2><span>已安装配置文件 (<b id="profCount">0</b>)</span></h2>
-      <div id="profList"><div class="stat-sub">加载中...</div></div>
-    </div>
-
-    <div class="card">
-      <h2><span>待处理通知 (<b id="notifCount">0</b>)</span></h2>
-      <div id="notifList"><div class="stat-sub">无待处理通知</div></div>
-    </div>
-  </section>
-
-  <!-- TAB 2: SMS -->
-  <section id="tab-sms" class="tab">
-    <div class="card">
-      <h2>
-        <span>发送短信</span>
-        <button class="btn" onclick="reinitSms()">热恢复原厂短信服务</button>
-      </h2>
-      <div class="row">
-        <div>
-          <label>收件人号码</label>
-          <input id="smsTo" placeholder="+447xxxxxxxxx 或 10001">
-        </div>
-        <div>
-          <label>发送通道</label>
-          <select id="smsCh">
-            <option value="auto">自动（优先 VoLTE/VoWiFi IMS）</option>
-            <option value="ims">仅 IMS（VoLTE / VoWiFi）</option>
-            <option value="modem">仅基带 AT（CS/LTE PDU）</option>
-          </select>
-        </div>
+      <div class="top-pills">
+        <span class="pill"><span id="imsDot" class="dot"></span><span id="imsPill">IMS --</span></span>
+        <span class="pill" id="batPill">🔋 --%</span>
+        <span class="pill hide-sm" id="ramPill">RAM --</span>
+        <button class="icon-btn" id="btnMask" onclick="toggleMask()" title="隐藏/显示敏感信息">👁 脱敏</button>
+        <button class="icon-btn" id="btnTheme" onclick="toggleTheme()" title="切换深浅主题">🌙</button>
+        <button class="icon-btn" onclick="refreshCurrent()">↻</button>
       </div>
-      <div style="margin-bottom:10px">
-        <label>短信正文（自动适配 GSM-7 / 中文 UCS-2）</label>
-        <textarea id="smsBody" rows="3" placeholder="输入短信内容..."></textarea>
-      </div>
-      <button class="btn primary" id="btnSendSms" onclick="sendSms()">发送短信</button>
-    </div>
+    </header>
 
-    <div class="card">
-      <h2>
-        <span>短信记录 (<b id="smsCount">0</b>)</span>
-        <button class="btn" onclick="loadSms()">刷新收件箱</button>
-      </h2>
-      <div id="smsList"><div class="stat-sub">暂无短信</div></div>
-    </div>
-  </section>
-
-  <!-- TAB 3: VoLTE / VoWiFi -->
-  <section id="tab-ims" class="tab">
-    <div class="grid">
-      <div class="card">
-        <div class="stat-sub">运行模式 / 状态</div>
-        <div class="stat-val" id="imsModeVal">--</div>
-        <div class="stat-sub" id="imsPidVal">PID -- · RSS -- KB</div>
-      </div>
-      <div class="card">
-        <div class="stat-sub">IMS 本机号码</div>
-        <div class="stat-val" style="font-size:18px" id="imsNumVal">--</div>
-        <div class="stat-sub">已收 IMS 短信: <span id="imsSmsCnt">0</span></div>
-      </div>
-      <div class="card">
-        <div class="stat-sub">IMS IPv6 / P-CSCF</div>
-        <div class="mono" style="margin-top:6px" id="imsIp6Val">--</div>
-        <div class="mono" style="color:var(--muted);margin-top:4px" id="imsPcscfVal">--</div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>VoLTE / VoWiFi 引擎配置</h2>
-      <div class="row">
-        <div>
-          <label>传输模式</label>
-          <select id="imsMode">
-            <option value="auto">Auto（蜂窝 VoLTE 优先，失败回退 VoWiFi）</option>
-            <option value="volte">仅蜂窝 VoLTE（wan2 免费 ims 通道）</option>
-            <option value="vowifi">仅 VoWiFi（IKEv2 + ePDG）</option>
-            <option value="off">关闭 IMS 服务</option>
-          </select>
-        </div>
-        <div>
-          <label>IMS APN</label>
-          <input id="imsApn" value="ims">
-        </div>
-        <div>
-          <label>PDN CID / 网卡</label>
-          <div style="display:flex;gap:6px">
-            <input id="imsCid" type="number" value="2" style="width:72px">
-            <input id="imsIface" value="wan2">
+    <div class="stage">
+      <!-- PAGE 1: DASHBOARD -->
+      <section id="p-dash" class="page active">
+        <div class="g4">
+          <div class="card">
+            <div class="kpi-lbl"><span>当前运营商</span><span id="dRoamBadge" class="badge">--</span></div>
+            <div class="kpi-val" id="dOpName">--</div>
+            <div class="kpi-sub" id="dOpSub">PLMN -- · 4G LTE</div>
+            <div class="bar"><i id="dSigBar" style="width:0%"></i></div>
+          </div>
+          <div class="card">
+            <div class="kpi-lbl"><span>实时网速 (wan1)</span><span class="badge blue" id="dNetType">LTE</span></div>
+            <div class="kpi-val" id="dSpeed">↓ 0 KB/s</div>
+            <div class="kpi-sub" id="dTraffic">↑ 0 KB/s · 累计 --</div>
+          </div>
+          <div class="card">
+            <div class="kpi-lbl"><span>VoLTE / VoWiFi</span><span id="dImsBadge" class="badge">--</span></div>
+            <div class="kpi-val" style="font-size:17px" id="dImsNum">(未注册)</div>
+            <div class="kpi-sub" id="dImsSub">模式 -- · 内存 --KB</div>
+          </div>
+          <div class="card">
+            <div class="kpi-lbl"><span>电池与内存</span><span id="dBatBadge" class="badge green">--%</span></div>
+            <div class="kpi-val" id="dBatVal">-- mV</div>
+            <div class="kpi-sub" id="dMemSub">可用 -- / 24 MB</div>
           </div>
         </div>
-      </div>
-      <div class="row">
-        <div>
-          <label>自定义 ePDG（留空按 SIM MCC/MNC 自动推导）</label>
-          <input id="imsEpdg" placeholder="epdg.epc.mncXXX.mccXXX.pub.3gppnetwork.org">
-        </div>
-        <div>
-          <label>短信 HTTP Webhook 转发地址（可选）</label>
-          <input id="imsWebhook" placeholder="http://192.168.0.2:8080/sms">
-        </div>
-      </div>
-      <button class="btn primary" onclick="saveIms()">应用配置并重启 IMS</button>
-    </div>
 
-    <div class="card">
-      <h2>
-        <span>实时引擎日志</span>
-        <button class="btn" onclick="loadIms()">刷新日志</button>
-      </h2>
-      <pre class="log" id="imsLog">等待日志...</pre>
-    </div>
-  </section>
+        <div class="card">
+          <div class="card-h">
+            <h2>⚡ 快捷控制（SimAdmin 驾驶舱）</h2>
+            <div class="actions">
+              <button class="btn" onclick="cellCtrl('tune_tcp')">🚀 一键 TCP 提速</button>
+              <button class="btn warn" onclick="cellCtrl('reboot_modem')">🔄 重启基带</button>
+            </div>
+          </div>
+          <div class="sw-grid">
+            <div class="sw-tile" id="swData" onclick="toggleData()"><div><strong>蜂窝数据</strong><small id="swDataSub">--</small></div><span class="dot" id="swDataDot"></span></div>
+            <div class="sw-tile" id="swFlight" onclick="toggleFlight()"><div><strong>飞行模式</strong><small id="swFlightSub">--</small></div><span class="dot" id="swFlightDot"></span></div>
+            <div class="sw-tile" id="swWifi" onclick="quickToggleWifi()"><div><strong>Wi-Fi 热点</strong><small id="swWifiSub">--</small></div><span class="dot" id="swWifiDot"></span></div>
+            <div class="sw-tile" id="swIms" onclick="quickToggleIms()"><div><strong>VoLTE 引擎</strong><small id="swImsSub">--</small></div><span class="dot" id="swImsDot"></span></div>
+          </div>
+        </div>
 
-  <!-- TAB 4: Wi-Fi -->
-  <section id="tab-wifi" class="tab">
-    <div class="card">
-      <h2>热点设置（AIC8800 Wi-Fi 6）</h2>
-      <div class="row">
-        <div>
-          <label>热点名称（SSID）</label>
-          <input id="wfSsid">
+        <div class="g2">
+          <div class="card">
+            <div class="card-h"><h2>📡 当前蜂窝链路详情</h2><button class="btn" onclick="go('cell')">切运营商 / 锁频 →</button></div>
+            <div class="kv"><span>当前运营商 / PLMN</span><span id="dCellOp">--</span></div>
+            <div class="kv"><span>信号强度 (RSRP / RSRQ)</span><span id="dCellSig">--</span></div>
+            <div class="kv"><span>小区 (TAC / Cell ID)</span><span class="mono" id="dCellId">--</span></div>
+            <div class="kv"><span>已启用 LTE 频段</span><span id="dBands">--</span></div>
+            <div class="kv"><span>主数据 APN / DNS</span><span class="mono" id="dApnDns">--</span></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2>🌐 设备身份与地址</h2><button class="btn" onclick="go('esim')">管理 eSIM →</button></div>
+            <div class="kv"><span>WAN IPv4</span><span class="mono" id="dIp4">--</span></div>
+            <div class="kv"><span>WAN IPv6</span><span class="mono" id="dIp6">--</span></div>
+            <div class="kv"><span>当前 ICCID</span><span class="mono" id="dIccid">--</span></div>
+            <div class="kv"><span>当前 IMSI</span><span class="mono" id="dImsi">--</span></div>
+            <div class="kv"><span>设备 IMEI</span><span class="mono" id="dImei">--</span></div>
+          </div>
         </div>
-        <div>
-          <label>热点密码（WPA2 至少 8 位）</label>
-          <input id="wfPass" type="text">
-        </div>
-        <div>
-          <label>加密方式</label>
-          <select id="wfAuth">
-            <option value="WPA2PSK">WPA2-PSK (AES)</option>
-            <option value="OPEN">无密码（开放）</option>
-          </select>
-        </div>
-      </div>
-      <div class="row">
-        <div>
-          <label>信道（0 = 自动）</label>
-          <input id="wfChan" type="number" min="0" max="13" value="0">
-        </div>
-        <div>
-          <label>最大连接数</label>
-          <input id="wfMax" type="number" min="1" max="32" value="16">
-        </div>
-      </div>
-      <div class="chk-grid">
-        <label class="chk"><input type="checkbox" id="wfEnabled" checked> 启用 Wi-Fi 热点</label>
-        <label class="chk"><input type="checkbox" id="wfWifi6" checked> 启用 Wi-Fi 6 (802.11ax)</label>
-        <label class="chk"><input type="checkbox" id="wfHide"> 隐藏 SSID</label>
-      </div>
-      <button class="btn primary" onclick="saveWifi()">保存并应用 Wi-Fi 设置</button>
-    </div>
+      </section>
 
-    <div class="card">
-      <h2><span>已连接终端 (<b id="cliCount">0</b>)</span></h2>
-      <div id="cliList"><div class="stat-sub">暂无设备</div></div>
-    </div>
-  </section>
+      <!-- PAGE 2: eSIM -->
+      <section id="p-esim" class="page">
+        <div class="g-split">
+          <div>
+            <div class="card">
+              <div class="card-h"><h2>🧩 eUICC 芯片状态</h2><button class="btn" onclick="loadEsim()">重读</button></div>
+              <div class="kv"><span>EID</span><span class="mono" id="eidTxt">--</span></div>
+              <div class="kv"><span>规范 / 固件</span><span id="fwTxt">--</span></div>
+              <div class="kv"><span>剩余 NVRAM</span><span id="nvramTxt">--</span></div>
+              <div class="kv"><span>默认 SM-DP+</span><span class="mono" id="smdpTxt">--</span></div>
+            </div>
+            <div class="card">
+              <div class="card-h"><h2>⬇️ 写入新 eSIM（SGP.22）</h2></div>
+              <div style="margin-bottom:8px">
+                <label class="lbl">激活码 (LPA:1$&lt;SM-DP+&gt;$&lt;MatchingID&gt;)</label>
+                <input id="lpaCode" placeholder="LPA:1$smdp.example.com$MATCH-ID">
+              </div>
+              <div style="margin-bottom:10px">
+                <label class="lbl">确认码（可选）</label>
+                <input id="lpaCc" placeholder="如运营商未要求则留空">
+              </div>
+              <button class="btn primary" style="width:100%;justify-content:center" id="btnDownload" onclick="downloadProfile()">下载并写入 eUICC</button>
+            </div>
+          </div>
+          <div>
+            <div class="card">
+              <div class="card-h"><h2>已安装配置文件 (<span id="profCount">0</span>)</h2><span class="kpi-sub">热切卡无需重启，自动联动重置 VoLTE</span></div>
+              <div id="profList"><div class="kpi-sub">加载中...</div></div>
+            </div>
+            <div class="card">
+              <div class="card-h"><h2>待处理通知 (<span id="notifCount">0</span>)</h2></div>
+              <div id="notifList"><div class="kpi-sub">无待处理通知</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
 
-  <!-- TAB 5: System & Bands -->
-  <section id="tab-sys" class="tab">
-    <div class="grid">
-      <div class="card">
-        <div class="stat-sub">电池（UPM6910）</div>
-        <div class="stat-val" id="sysBat">--%</div>
-        <div class="stat-sub" id="sysBatSub">-- mV · -- °C</div>
-      </div>
-      <div class="card">
-        <div class="stat-sub">内存（24MB + zram）</div>
-        <div class="stat-val" id="sysMem">-- MB</div>
-        <div class="stat-sub" id="sysMemSub">SimCtl RSS: -- KB</div>
-      </div>
-      <div class="card">
-        <div class="stat-sub">蜂窝信号（LTE）</div>
-        <div class="stat-val" id="sysSig">-- dBm</div>
-        <div class="stat-sub" id="sysCellSub">PLMN -- · SINR -- dB</div>
-      </div>
-    </div>
+      <!-- PAGE 3: CELLULAR & OPERATORS -->
+      <section id="p-cell" class="page">
+        <div class="g2">
+          <div class="card">
+            <div class="card-h">
+              <h2>📡 当前运营商 & 快捷切网</h2>
+              <button class="btn primary" id="btnScanOp" onclick="scanOperators()">🔍 扫描附近运营商</button>
+            </div>
+            <div class="kv"><span>当前运营商</span><strong id="cCurOp">--</strong></div>
+            <div class="kv"><span>PLMN / 选网模式</span><span id="cCurMode">--</span></div>
+            <div class="kv"><span>信号 (RSRP / RSRQ / 百分比)</span><span id="cCurSig">--</span></div>
+            <div style="margin-top:10px">
+              <label class="lbl">一键指定运营商（AT+COPS）</label>
+              <div class="actions">
+                <button class="btn ok" onclick="selectOp('auto')">自动选网</button>
+                <button class="btn" onclick="selectOp('manual','46000')">中国移动 46000</button>
+                <button class="btn" onclick="selectOp('manual','46001')">中国联通 46001</button>
+                <button class="btn" onclick="selectOp('manual','46011')">中国电信 46011</button>
+              </div>
+            </div>
+            <div id="opScanList" style="margin-top:10px"><div class="kpi-sub">点击「扫描附近运营商」可查看所有可用/当前/禁止网络（约需 15~30 秒）</div></div>
+          </div>
 
-    <div class="card">
-      <h2>LTE 锁频（AT+ZLTEBAND）</h2>
-      <div class="stat-sub" style="margin-bottom:6px">当前掩码：<span class="mono" id="bandMask">--</span></div>
-      <div class="chk-grid" id="bandChecks"></div>
-      <div class="actions">
-        <button class="btn primary" onclick="applyBands(false)">应用选中频段</button>
-        <button class="btn" onclick="applyBands(true)">恢复全频段</button>
-      </div>
+          <div>
+            <div class="card">
+              <div class="card-h"><h2>🎛️ LTE 频段锁定 (AT+ZLTEBAND)</h2><span class="mono kpi-sub" id="bandMask">--</span></div>
+              <div class="actions" style="margin-bottom:8px">
+                <button class="btn ok" onclick="presetBands([1])">仅 B1 (极速防拥塞)</button>
+                <button class="btn" onclick="presetBands([1,3])">FDD B1+B3</button>
+                <button class="btn" onclick="presetBands([38,39,40,41])">移动 TDD</button>
+                <button class="btn warn" onclick="applyBands(true)">恢复全频段</button>
+              </div>
+              <div class="chk-grid" id="bandChecks"></div>
+              <div class="actions" style="margin-top:8px">
+                <button class="btn primary" onclick="applyBands(false)">应用选中频段并重驻</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-h"><h2>🌐 主数据 APN & 上游 DNS</h2></div>
+              <div class="frow">
+                <div>
+                  <label class="lbl">数据 APN (CID 1)</label>
+                  <input id="cApn" placeholder="internet / cmnet / 3gnet / ctnet">
+                </div>
+                <div>
+                  <label class="lbl">协议栈</label>
+                  <select id="cPdp"><option value="IPV4V6">IPv4 + IPv6</option><option value="IP">仅 IPv4</option><option value="IPV6">仅 IPv6</option></select>
+                </div>
+              </div>
+              <button class="btn primary" onclick="saveApn()" style="margin-bottom:12px">保存 APN 并重拨</button>
+              <div style="border-top:1px solid var(--border);padding-top:10px">
+                <label class="lbl">上游 DNS（逗号分隔，实时热重载 dnsmasq）</label>
+                <div class="frow">
+                  <input id="cDns" placeholder="1.1.1.1, 8.8.8.8">
+                  <div class="actions">
+                    <button class="btn" onclick="$('cDns').value='1.1.1.1, 8.8.8.8'">Cloudflare</button>
+                    <button class="btn" onclick="$('cDns').value='223.5.5.5, 119.29.29.29'">阿里/腾讯</button>
+                    <button class="btn primary" onclick="saveDns()">应用 DNS</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 4: SMS -->
+      <section id="p-sms" class="page">
+        <div class="g-split">
+          <div class="card">
+            <div class="card-h"><h2>✉️ 发送短信</h2></div>
+            <div style="margin-bottom:8px">
+              <label class="lbl">收件人号码</label>
+              <input id="smsTo" placeholder="+447xxxxxxxxx 或 10001">
+            </div>
+            <div style="margin-bottom:8px">
+              <label class="lbl">发送通道</label>
+              <select id="smsCh">
+                <option value="auto">自动（优先 VoLTE / VoWiFi IMS）</option>
+                <option value="ims">仅 IMS（VoLTE / VoWiFi）</option>
+                <option value="modem">仅基带 AT（CS/LTE PDU）</option>
+              </select>
+            </div>
+            <div style="margin-bottom:10px">
+              <label class="lbl">内容（自动 GSM-7 / 中文 UCS-2）</label>
+              <textarea id="smsBody" rows="4" placeholder="输入短信内容..."></textarea>
+            </div>
+            <div class="actions">
+              <button class="btn primary" id="btnSendSms" onclick="sendSms()">发送短信</button>
+              <button class="btn" onclick="reinitSms()">热恢复原厂短信</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-h">
+              <h2>💬 短信收发记录 (<span id="smsCount">0</span>)</h2>
+              <div class="actions">
+                <select id="smsFilter" style="width:auto;padding:5px 8px" onchange="renderSms()">
+                  <option value="all">全部</option><option value="in">仅收件</option><option value="out">仅发件</option>
+                </select>
+                <button class="btn" onclick="loadSms()">刷新</button>
+                <button class="btn danger" onclick="clearSms()">清空</button>
+              </div>
+            </div>
+            <div id="smsList"><div class="kpi-sub">暂无短信</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 5: VoLTE / VoWiFi -->
+      <section id="p-ims" class="page">
+        <div class="g3">
+          <div class="card">
+            <div class="kpi-lbl"><span>运行模式 / 状态</span><span class="badge blue" id="imsPidVal">PID --</span></div>
+            <div class="kpi-val" id="imsModeVal">--</div>
+            <div class="kpi-sub" id="imsRssVal">引擎内存 -- KB</div>
+          </div>
+          <div class="card">
+            <div class="kpi-lbl"><span>IMS 本机号码</span><span class="badge green">SMSoIP</span></div>
+            <div class="kpi-val" style="font-size:18px" id="imsNumVal">--</div>
+            <div class="kpi-sub">本周期已收 IMS 短信: <span id="imsSmsCnt">0</span></div>
+          </div>
+          <div class="card">
+            <div class="kpi-lbl"><span>wan2 IPv6 / P-CSCF</span></div>
+            <div class="mono" style="margin-top:6px" id="imsIp6Val">--</div>
+            <div class="mono kpi-sub" style="margin-top:4px" id="imsPcscfVal">--</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><h2>📞 纯软件 VoLTE / VoWiFi 引擎配置</h2></div>
+          <div class="frow">
+            <div>
+              <label class="lbl">传输模式</label>
+              <select id="imsMode">
+                <option value="auto">Auto（蜂窝 VoLTE 优先，失败自动回退 VoWiFi）</option>
+                <option value="volte">仅蜂窝 VoLTE（wan2 免费 ims 通道）</option>
+                <option value="vowifi">仅 VoWiFi（IKEv2 + ePDG）</option>
+                <option value="off">关闭 IMS 服务</option>
+              </select>
+            </div>
+            <div><label class="lbl">IMS APN</label><input id="imsApn" value="ims"></div>
+            <div>
+              <label class="lbl">PDN CID / 网卡</label>
+              <div style="display:flex;gap:6px"><input id="imsCid" type="number" value="2" style="width:72px"><input id="imsIface" value="wan2"></div>
+            </div>
+          </div>
+          <div class="frow">
+            <div><label class="lbl">自定义 ePDG（留空按 SIM 自动推导）</label><input id="imsEpdg" placeholder="epdg.epc.mncXXX.mccXXX.pub.3gppnetwork.org"></div>
+            <div><label class="lbl">引擎级 HTTP Webhook（可选）</label><input id="imsWebhook" placeholder="推荐在「通知转发」里配置 HTTPS 多渠道"></div>
+          </div>
+          <button class="btn primary" onclick="saveIms()">应用配置并重启 IMS</button>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><h2>实时引擎日志</h2><button class="btn" onclick="loadIms()">刷新日志</button></div>
+          <pre class="term" id="imsLog">等待日志...</pre>
+        </div>
+      </section>
+
+      <!-- PAGE 6: Wi-Fi -->
+      <section id="p-wifi" class="page">
+        <div class="g-split">
+          <div class="card">
+            <div class="card-h"><h2>📶 AIC8800 Wi-Fi 6 热点设置</h2></div>
+            <div style="margin-bottom:8px"><label class="lbl">热点名称 (SSID)</label><input id="wfSsid"></div>
+            <div style="margin-bottom:8px"><label class="lbl">热点密码（WPA2 至少 8 位）</label><input id="wfPass"></div>
+            <div class="frow">
+              <div><label class="lbl">加密方式</label><select id="wfAuth"><option value="WPA2PSK">WPA2-PSK</option><option value="OPEN">开放无密码</option></select></div>
+              <div><label class="lbl">信道 (0=自动)</label><input id="wfChan" type="number" min="0" max="13" value="0"></div>
+              <div><label class="lbl">最大连接数</label><input id="wfMax" type="number" min="1" max="32" value="16"></div>
+            </div>
+            <div class="chk-grid">
+              <label class="chk"><input type="checkbox" id="wfEnabled" checked> 启用热点</label>
+              <label class="chk"><input type="checkbox" id="wfWifi6" checked> Wi-Fi 6 (802.11ax)</label>
+              <label class="chk"><input type="checkbox" id="wfHide"> 隐藏 SSID</label>
+            </div>
+            <button class="btn primary" style="width:100%;justify-content:center;margin-top:6px" onclick="saveWifi()">保存并应用 Wi-Fi 设置</button>
+          </div>
+
+          <div class="card">
+            <div class="card-h"><h2>已连接客户端 (<span id="cliCount">0</span>)</h2><button class="btn" onclick="loadWifi()">刷新</button></div>
+            <div id="cliList"><div class="kpi-sub">暂无客户端</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 7: NOTIFICATIONS & SYSTEM TOOLS -->
+      <section id="p-sys" class="page">
+        <div class="g2">
+          <div class="card">
+            <div class="card-h"><h2>🔔 短信多渠道转发（纯 Rust HTTPS）</h2></div>
+            <div class="frow">
+              <div>
+                <label class="lbl">转发渠道</label>
+                <select id="nfCh" onchange="syncNotifyHints()">
+                  <option value="feishu">飞书机器人 (Feishu/Lark)</option>
+                  <option value="bark">Bark (iOS 推送)</option>
+                  <option value="telegram">Telegram Bot</option>
+                  <option value="wecom">企业微信机器人</option>
+                  <option value="dingtalk">钉钉机器人</option>
+                  <option value="pushplus">PushPlus</option>
+                  <option value="webhook">自定义 JSON Webhook</option>
+                </select>
+              </div>
+              <div><label class="lbl">标题前缀</label><input id="nfPrefix" value="[U10S SMS]"></div>
+            </div>
+            <div style="margin-bottom:8px"><label class="lbl" id="nfUrlLbl">Webhook / API 地址</label><input id="nfUrl" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."></div>
+            <div class="frow">
+              <div><label class="lbl">Token / Bot Token（TG / PushPlus）</label><input id="nfToken" placeholder="选填"></div>
+              <div><label class="lbl">Chat ID / Bark 分组</label><input id="nfTarget" placeholder="选填"></div>
+            </div>
+            <div class="chk-grid"><label class="chk"><input type="checkbox" id="nfEnabled"> 启用自动转发新短信</label></div>
+            <div class="actions">
+              <button class="btn primary" onclick="saveNotify()">保存转发配置</button>
+              <button class="btn ok" onclick="testNotify()">📤 发送测试通知</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-h"><h2>🛠️ AT 调试控制台 & 设备操作</h2><button class="btn danger" onclick="rebootDev()">⚡ 重启设备</button></div>
+            <div class="actions" style="margin-bottom:8px">
+              <button class="btn" onclick="runAt('AT+COPS?')">AT+COPS?</button>
+              <button class="btn" onclick="runAt('AT+CESQ')">AT+CESQ</button>
+              <button class="btn" onclick="runAt('AT+ZLTEBAND?')">AT+ZLTEBAND?</button>
+              <button class="btn" onclick="runAt('AT+CGDCONT?')">AT+CGDCONT?</button>
+              <button class="btn" onclick="runAt('AT+CIMI')">AT+CIMI</button>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:8px">
+              <input id="atInput" class="mono" placeholder="输入 AT 指令，例如 AT+CEREG?" onkeydown="if(event.key==='Enter')runAt()">
+              <button class="btn primary" onclick="runAt()">发送</button>
+            </div>
+            <pre class="term" id="atOut">就绪（经由 /dev/rpm2 互斥通道发送，不干扰 VoLTE）</pre>
+          </div>
+        </div>
+      </section>
     </div>
-  </section>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -313,88 +531,254 @@ pre.log{background:#05080f;border:1px solid var(--border);border-radius:8px;padd
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const BANDS = [1,3,5,8,34,38,39,40,41];
-$('bandChecks').innerHTML = BANDS.map(b => `<label class="chk"><input type="checkbox" value="${b}"> B${b}</label>`).join('');
+const TITLES = {dash:'仪表盘',esim:'eSIM 管理',cell:'蜂窝与运营商',ims:'VoLTE / VoWiFi',wifi:'Wi-Fi 热点',sms:'短信收发',sys:'通知转发与工具'};
 
+let curPage = 'dash', masked = localStorage.getItem('simctl_mask')==='1';
+let lastOv = null, lastMsgs = [], lastWifi = null;
+
+if(localStorage.getItem('simctl_theme')==='light'){ document.documentElement.classList.add('light'); $('btnTheme').textContent='☀️'; }
+if(masked) $('btnMask').classList.add('on');
+
+$('bandChecks').innerHTML = BANDS.map(b => `<label class="chk" id="bchk-${b}"><input type="checkbox" value="${b}" onchange="this.parentElement.classList.toggle('sel',this.checked)"> B${b}</label>`).join('');
+
+function maskStr(s, keep=4){
+  if(!s) return '--';
+  if(!masked) return s;
+  const str = String(s);
+  if(str.length <= keep*2) return '••••••';
+  return str.slice(0, keep) + '••••' + str.slice(-keep);
+}
+function fmtBytes(b){
+  if(!b) return '0 B';
+  const u=['B','KB','MB','GB']; let i=0, v=Number(b);
+  while(v>=1024 && i<u.length-1){ v/=1024; i++; }
+  return v.toFixed(i>=2?1:0)+' '+u[i];
+}
 function toast(msg, err=false){
-  const t = $('toast');
-  t.textContent = msg;
-  t.style.borderColor = err ? 'var(--danger)' : 'var(--accent)';
-  t.style.display = 'block';
-  clearTimeout(t._tm);
+  const t = $('toast'); t.textContent = msg;
+  t.style.borderColor = err ? 'var(--red)' : 'var(--accent)';
+  t.style.display = 'block'; clearTimeout(t._tm);
   t._tm = setTimeout(()=> t.style.display='none', 3800);
 }
-
 async function api(url, opts){
   const r = await fetch(url, opts);
   const d = await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
   if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP '+r.status));
   return d;
 }
+function toggleDrawer(force){
+  const open = force !== undefined ? force : !$('sidebar').classList.contains('open');
+  $('sidebar').classList.toggle('open', open);
+  $('backdrop').classList.toggle('open', open);
+}
+function toggleTheme(){
+  const isLight = document.documentElement.classList.toggle('light');
+  localStorage.setItem('simctl_theme', isLight?'light':'dark');
+  $('btnTheme').textContent = isLight ? '☀️' : '🌙';
+}
+function toggleMask(){
+  masked = !masked; localStorage.setItem('simctl_mask', masked?'1':'0');
+  $('btnMask').classList.toggle('on', masked);
+  if(lastOv) renderOverview(lastOv);
+  if(curPage==='esim') loadEsim();
+  if(curPage==='wifi') loadWifi();
+}
+function go(page, btn){
+  curPage = page;
+  document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav button').forEach(el => el.classList.toggle('active', el.dataset.page===page));
+  $('p-'+page).classList.add('active');
+  $('pageTitle').textContent = TITLES[page] || 'SimCtl';
+  toggleDrawer(false);
+  refreshCurrent();
+}
+function refreshCurrent(){
+  loadOverview();
+  if(curPage==='esim') loadEsim();
+  if(curPage==='sms') loadSms();
+  if(curPage==='ims') loadIms();
+  if(curPage==='wifi') loadWifi();
+  if(curPage==='sys') loadNotify();
+}
 
-function switchTab(name, btn){
-  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
-  document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
-  $('tab-'+name).classList.add('active');
-  btn.classList.add('active');
-  if(name==='esim') loadEsim();
-  if(name==='sms') loadSms();
-  if(name==='ims') loadIms();
-  if(name==='wifi') loadWifi();
-  if(name==='sys') loadOverview();
+function renderOverview(d){
+  lastOv = d;
+  $('demoTag').style.display = d.demo ? 'inline-flex' : 'none';
+  const sys = d.system || {}, bat = sys.battery || {}, mem = sys.memory || {}, tr = sys.traffic || {}, cell = sys.cellular || {}, ims = d.ims || {}, wf = d.wifi || {};
+  lastWifi = wf;
+
+  $('sideModel').textContent = (sys.model||'ZTE U10S').split(' ')[0] + ' · ' + ((mem.totalKb||24196)/1024).toFixed(0) + 'MB';
+  $('footUp').textContent = `运行 ${Math.floor((sys.uptimeSec||0)/3600)}h`;
+  $('footRss').textContent = `RSS ${mem.selfRssKb||0}KB`;
+  $('navSmsCnt').textContent = d.smsCount ?? 0;
+  $('navCliCnt').textContent = (wf.clients||[]).filter(c=>c.active).length;
+
+  $('topOpDot').className = 'dot ' + (cell.plmn ? 'ok' : 'err');
+  $('topOpTxt').textContent = `${cell.operatorName||'未驻网'} · ${cell.signalPct||0}%`;
+  $('batPill').textContent = `${bat.charging?'⚡':'🔋'} ${bat.capacityPct ?? '--'}%`;
+  const freeMb = (((mem.freeKb||0)+(mem.cachedKb||0))/1024).toFixed(1);
+  const totMb = ((mem.totalKb||0)/1024).toFixed(1);
+  $('ramPill').textContent = `${freeMb}/${totMb}MB`;
+  $('imsDot').className = 'dot ' + (ims.state==='registered' ? 'ok' : (ims.running ? 'warn' : 'err'));
+  $('imsPill').textContent = ims.state==='registered' ? `${(ims.mode||'ims').toUpperCase()} 在线` : `IMS ${ims.state||'离线'}`;
+
+  // Dashboard cards
+  $('dOpName').textContent = cell.operatorName || '未驻网';
+  $('dOpSub').textContent = `PLMN ${cell.plmn||'--'} · ${cell.copsMode===1?'手动选网':'自动选网'} · ${cell.rsrpDbm??'--'}dBm`;
+  $('dRoamBadge').textContent = cell.roaming ? '漫游' : '本地';
+  $('dRoamBadge').className = 'badge ' + (cell.roaming ? 'amber' : 'green');
+  $('dSigBar').style.width = (cell.signalPct||0) + '%';
+
+  $('dNetType').textContent = cell.netType || 'LTE';
+  $('dSpeed').textContent = `↓ ${fmtBytes(tr.rxBps||0)}/s`;
+  $('dTraffic').textContent = `↑ ${fmtBytes(tr.txBps||0)}/s · 总 ${fmtBytes((tr.rxBytes||0)+(tr.txBytes||0))}`;
+
+  $('dImsBadge').textContent = ims.state || 'stopped';
+  $('dImsBadge').className = 'badge ' + (ims.state==='registered'?'green':(ims.running?'amber':''));
+  $('dImsNum').textContent = ims.msisdn ? maskStr(ims.msisdn, 4) : '(未注册)';
+  $('dImsSub').textContent = `模式 ${(ims.mode||'--').toUpperCase()} · 内存 ${ims.rssKb||0}KB`;
+
+  $('dBatBadge').textContent = `${bat.capacityPct ?? '--'}%`;
+  $('dBatVal').textContent = `${bat.voltageMv||0} mV`;
+  $('dMemSub').textContent = `${bat.status||'--'} · 可用 ${freeMb}/${totMb}MB`;
+
+  // Quick switches
+  const setSw = (id, on, sub) => {
+    $(id).classList.toggle('on', !!on);
+    $(id+'Dot').className = 'dot ' + (on ? 'ok' : '');
+    $(id+'Sub').textContent = sub;
+  };
+  setSw('swData', cell.dataEnabled, cell.dataEnabled ? '已连接 wan1' : '已断开');
+  setSw('swFlight', cell.flightMode, cell.flightMode ? '射频已关闭' : '正常待机');
+  setSw('swWifi', wf.config?.enabled, wf.config?.enabled ? (wf.config.ssid||'已开启') : '已关闭');
+  setSw('swIms', ims.running, ims.state==='registered' ? `${ims.mode.toUpperCase()} 在线` : (ims.running?'注册中...':'已停止'));
+
+  // Detail tables
+  $('dCellOp').textContent = `${cell.operatorName||'--'} (${cell.plmn||'--'})`;
+  $('dCellSig').textContent = `${cell.rsrpDbm??'--'} dBm / RSRQ ${cell.rsrqDb??'--'} dB (${cell.signalPct||0}%)`;
+  $('dCellId').textContent = `${cell.tac||'--'} / ${cell.cellId||'--'}`;
+  $('dBands').textContent = (cell.activeBands&&cell.activeBands.length) ? cell.activeBands.map(b=>'B'+b).join(', ') : (cell.bandMask||'--');
+  $('dApnDns').textContent = `${cell.apn||'default'} · ${(cell.dnsServers||[]).slice(0,2).join(', ')||'auto'}`;
+
+  $('dIp4').textContent = maskStr(tr.wanIpv4, 4);
+  $('dIp6').textContent = maskStr(tr.wanIpv6, 6);
+  $('dIccid').textContent = maskStr(cell.iccid, 5);
+  $('dImsi').textContent = maskStr(cell.imsi, 4);
+  $('dImei').textContent = maskStr(cell.imei, 4);
+
+  // Sync Cellular page
+  $('cCurOp').textContent = cell.operatorName || '未驻网';
+  $('cCurMode').textContent = `${cell.plmn||'--'} · ${cell.copsMode===1?'手动指定':'自动选择'}`;
+  $('cCurSig').textContent = `${cell.rsrpDbm??'--'} dBm / ${cell.rsrqDb??'--'} dB (${cell.signalPct||0}%)`;
+  $('bandMask').textContent = cell.bandMask || '--';
+  if(cell.apn && !$('cApn').matches(':focus')) $('cApn').value = cell.apn;
+  if(cell.dnsServers && cell.dnsServers.length && !$('cDns').matches(':focus')) $('cDns').value = cell.dnsServers.join(', ');
+  if(cell.activeBands){
+    BANDS.forEach(b => {
+      const el = $('bchk-'+b); const cb = el?.querySelector('input');
+      if(cb && !cb.dataset.dirty){ cb.checked = cell.activeBands.includes(b); el.classList.toggle('sel', cb.checked); }
+    });
+  }
 }
 
 async function loadOverview(){
   try{
     const d = await fetch('/api/overview').then(r=>r.json());
-    $('demoTag').style.display = d.demo ? 'inline-block' : 'none';
-    const sys = d.system || {};
-    const bat = sys.battery || {};
-    const mem = sys.memory || {};
-    const cell = sys.cellular || {};
-    const ims = d.ims || {};
-
-    $('modelTxt').textContent = `${sys.model || 'ZTE U10S'} · 运行 ${Math.floor((sys.uptimeSec||0)/3600)}h`;
-    $('batPill').textContent = `${bat.charging?'⚡':'🔋'} ${bat.capacityPct ?? '--'}%`;
-    const freeMb = (((mem.freeKb||0)+(mem.cachedKb||0))/1024).toFixed(1);
-    const totMb = ((mem.totalKb||0)/1024).toFixed(1);
-    $('ramPill').textContent = `可用 ${freeMb}/${totMb}MB`;
-
-    const dot = $('imsDot');
-    dot.className = 'dot ' + (ims.state==='registered' ? 'ok' : (ims.running ? 'warn' : 'err'));
-    $('imsPill').textContent = ims.state==='registered' ? `${(ims.mode||'ims').toUpperCase()} 在线` : `IMS ${ims.state||'离线'}`;
-
-    $('sysBat').textContent = `${bat.capacityPct ?? '--'}%`;
-    $('sysBatSub').textContent = `${bat.status||'--'} · ${bat.voltageMv||0}mV · ${bat.tempC||0}°C`;
-    $('sysMem').textContent = `${freeMb} MB`;
-    $('sysMemSub').textContent = `总计 ${totMb}MB · Swap空闲 ${((mem.swapFreeKb||0)/1024).toFixed(1)}MB · SimCtl ${mem.selfRssKb||0}KB`;
-    $('sysSig').textContent = `${cell.rsrpDbm ?? '--'} dBm`;
-    $('sysCellSub').textContent = `PLMN ${cell.plmn||'--'} · TAC ${cell.tac||'--'} · SINR ${cell.sinrDb??'--'}dB`;
-    $('bandMask').textContent = cell.bandMask || '--';
+    renderOverview(d);
   }catch(e){ toast('状态刷新失败: '+e.message, true); }
+}
+
+async function cellCtrl(action, extra={}){
+  try{
+    const r = await api('/api/cellular/control', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...extra})});
+    toast(r.message || '操作已执行');
+    setTimeout(loadOverview, 1200);
+  }catch(e){ toast(e.message, true); }
+}
+function toggleData(){ const on = !lastOv?.system?.cellular?.dataEnabled; cellCtrl('data', {enabled: on}); }
+function toggleFlight(){ const on = !lastOv?.system?.cellular?.flightMode; cellCtrl('flight', {enabled: on}); }
+async function quickToggleWifi(){
+  if(!lastWifi?.config) return;
+  const body = {...lastWifi.config, enabled: !lastWifi.config.enabled};
+  try{ await api('/api/wifi', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); toast(body.enabled?'Wi-Fi 已开启':'Wi-Fi 已关闭'); loadOverview(); }
+  catch(e){ toast(e.message, true); }
+}
+async function quickToggleIms(){
+  const cur = lastOv?.ims; const cfg = cur?.config || {apn:'ims',cid:2,iface:'wan2',epdg:'',webhook:''};
+  const nextMode = cur?.running ? 'off' : 'auto';
+  try{ await api('/api/ims', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...cfg, mode: nextMode})}); toast(nextMode==='off'?'IMS 已停止':'正在启动 VoLTE/VoWiFi...'); setTimeout(loadOverview, 1500); }
+  catch(e){ toast(e.message, true); }
+}
+
+async function scanOperators(){
+  const btn = $('btnScanOp'); btn.disabled = true; btn.textContent = '扫描中(约20秒)...';
+  $('opScanList').innerHTML = '<div class="kpi-sub">正在执行 AT+COPS=? 扫描附近运营商，请稍候...</div>';
+  try{
+    const d = await api('/api/cellular/scan');
+    const ops = d.operators || [];
+    $('opScanList').innerHTML = ops.length ? ops.map(o => `
+      <div class="item ${o.status==='current'?'enabled':''}">
+        <div class="item-h">
+          <div><strong>${esc(o.displayName)}</strong> <span class="badge blue">${esc(o.plmn)}</span> <span class="badge">${esc(o.actName)}</span></div>
+          <div class="actions">
+            <span class="badge ${o.status==='current'?'green':(o.status==='forbidden'?'red':'')}">${o.status==='current'?'当前':(o.status==='available'?'可用':(o.status==='forbidden'?'禁止':'未知'))}</span>
+            ${o.status==='current'?'':`<button class="btn ok" onclick="selectOp('manual','${esc(o.plmn)}',${o.act})">切换到此网络</button>`}
+          </div>
+        </div>
+      </div>`).join('') : '<div class="kpi-sub">未扫描到运营商</div>';
+  }catch(e){ $('opScanList').innerHTML = `<div class="kpi-sub" style="color:var(--red)">${esc(e.message)}</div>`; }
+  finally{ btn.disabled = false; btn.textContent = '🔍 扫描附近运营商'; }
+}
+async function selectOp(mode, plmn=null, act=7){
+  try{
+    toast(mode==='auto' ? '正在切换为自动选网...' : `正在切换至 PLMN ${plmn}...`);
+    await api('/api/cellular/operator', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,plmn,act})});
+    toast('选网指令已下发，等待基带驻网');
+    setTimeout(loadOverview, 3500);
+  }catch(e){ toast(e.message, true); }
+}
+function presetBands(arr){
+  BANDS.forEach(b => {
+    const el=$('bchk-'+b), cb=el.querySelector('input');
+    cb.checked = arr.includes(b); cb.dataset.dirty='1'; el.classList.toggle('sel', cb.checked);
+  });
+  applyBands(false);
+}
+async function applyBands(resetAll){
+  const bands = resetAll ? [] : [...document.querySelectorAll('#bandChecks input:checked')].map(x=>Number(x.value));
+  document.querySelectorAll('#bandChecks input').forEach(cb => delete cb.dataset.dirty);
+  try{
+    toast(resetAll ? '正在恢复全频段并重驻...' : `正在锁定 ${bands.map(b=>'B'+b).join('+')} 并重驻...`);
+    await api('/api/system/bands', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bands, applyNow:true})});
+    toast('锁频已生效，等待 5~8 秒重连');
+    setTimeout(loadOverview, 5000);
+  }catch(e){ toast(e.message, true); }
+}
+function saveApn(){ cellCtrl('apn', {apn: $('cApn').value.trim(), pdpType: $('cPdp').value}); }
+function saveDns(){
+  const list = $('cDns').value.split(/[,\s]+/).map(s=>s.trim()).filter(Boolean);
+  cellCtrl('dns', {dnsServers: list});
 }
 
 async function loadEsim(){
   try{
     const d = await api('/api/esim');
     const c = d.chip || {};
-    $('eidTxt').textContent = c.eid || '--';
+    $('eidTxt').textContent = maskStr(c.eid, 6);
     $('fwTxt').textContent = `SGP.22 v${c.svn||'?'} / FW ${c.firmwareVersion||'?'}`;
     $('nvramTxt').textContent = `${((c.freeNvramBytes||0)/1024).toFixed(1)} KB`;
     $('smdpTxt').textContent = c.defaultSmdp || '(未配置)';
 
     const profs = d.profiles || [];
     $('profCount').textContent = profs.length;
+    $('navProfCnt').textContent = profs.length;
     $('profList').innerHTML = profs.length ? profs.map(p => {
       const en = p.state === 'enabled';
       const title = p.nickname || p.name || p.provider || '未命名配置';
       return `<div class="item ${en?'enabled':''}">
-        <div class="item-head">
-          <div>
-            <strong>${esc(title)}</strong>
-            <span class="badge ${en?'green':''}">${en?'当前启用':'已停用'}</span>
-            <span class="badge blue">${esc(p.provider||p.class)}</span>
-          </div>
-          <span class="mono" style="color:var(--muted)">${esc(p.iccid)}</span>
+        <div class="item-h">
+          <div><strong>${esc(title)}</strong> <span class="badge ${en?'green':''}">${en?'当前启用':'已停用'}</span> <span class="badge blue">${esc(p.provider||p.class)}</span></div>
+          <span class="mono" style="color:var(--muted)">${esc(maskStr(p.iccid, 5))}</span>
         </div>
         <div class="actions">
           ${en ? `<button class="btn" onclick="profileOp('disable','${esc(p.iccid)}')">停用</button>`
@@ -403,203 +787,163 @@ async function loadEsim(){
           ${en ? '' : `<button class="btn danger" onclick="deleteProfile('${esc(p.iccid)}')">删除</button>`}
         </div>
       </div>`;
-    }).join('') : '<div class="stat-sub">芯片上暂无配置文件</div>';
+    }).join('') : '<div class="kpi-sub">芯片上暂无配置文件</div>';
 
     const notifs = d.notifications || [];
     $('notifCount').textContent = notifs.length;
     $('notifList').innerHTML = notifs.length ? notifs.map(n => `
-      <div class="item">
-        <div class="item-head">
-          <span>#${n.seqNumber} · <span class="badge blue">${esc(n.operation)}</span> · <span class="mono">${esc(n.iccid||'')}</span></span>
-          <button class="btn" onclick="processNotif(${n.seqNumber})">上报并清理</button>
-        </div>
-        <div class="mono" style="color:var(--muted)">${esc(n.address)}</div>
-      </div>
-    `).join('') : '<div class="stat-sub">无待处理通知</div>';
-  }catch(e){ $('profList').innerHTML = `<div class="stat-sub" style="color:var(--danger)">${esc(e.message)}</div>`; }
+      <div class="item"><div class="item-h">
+        <span>#${n.seqNumber} · <span class="badge blue">${esc(n.operation)}</span> · <span class="mono">${esc(maskStr(n.iccid||'',4))}</span></span>
+        <button class="btn" onclick="processNotif(${n.seqNumber})">上报并清理</button>
+      </div><div class="mono kpi-sub">${esc(n.address)}</div></div>`).join('') : '<div class="kpi-sub">无待处理通知</div>';
+  }catch(e){ $('profList').innerHTML = `<div class="kpi-sub" style="color:var(--red)">${esc(e.message)}</div>`; }
 }
-
 async function profileOp(op, iccid){
   try{
     toast(op==='enable' ? '正在热切卡并触发 STK Refresh...' : '正在停用配置...');
     await api('/api/esim/'+op, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iccid,refresh:true})});
-    toast(op==='enable' ? '热切卡已生效！等待 4 秒基带刷新 SIM...' : '已停用，正在刷新...');
+    toast(op==='enable' ? '切卡成功！等待 4 秒基带刷新 SIM（12秒后自动重连 VoLTE）' : '已停用');
     setTimeout(async () => { await loadEsim(); await loadOverview(); }, op==='enable' ? 4000 : 1200);
   }catch(e){ toast(e.message, true); }
 }
-
 async function renameProfile(iccid, cur){
-  const nick = prompt('输入新的配置备注名称：', cur);
-  if(nick === null) return;
-  try{
-    await api('/api/esim/nickname', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iccid,nickname:nick})});
-    toast('备注已更新'); loadEsim();
-  }catch(e){ toast(e.message, true); }
+  const nick = prompt('输入新的备注名称：', cur); if(nick === null) return;
+  try{ await api('/api/esim/nickname', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iccid,nickname:nick})}); toast('备注已更新'); loadEsim(); }
+  catch(e){ toast(e.message, true); }
 }
-
 async function deleteProfile(iccid){
-  if(!confirm(`确认永久删除配置 ${iccid}？此操作不可逆！`)) return;
-  try{
-    await api('/api/esim/delete', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iccid,refresh:false})});
-    toast('配置已删除'); loadEsim();
-  }catch(e){ toast(e.message, true); }
+  if(!confirm(`确认永久删除配置 ${iccid}？`)) return;
+  try{ await api('/api/esim/delete', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iccid,refresh:false})}); toast('已删除'); loadEsim(); }
+  catch(e){ toast(e.message, true); }
 }
-
 async function downloadProfile(){
-  const activationCode = $('lpaCode').value.trim();
-  const confirmationCode = $('lpaCc').value.trim() || null;
+  const activationCode = $('lpaCode').value.trim(), confirmationCode = $('lpaCc').value.trim() || null;
   if(!activationCode) return toast('请输入 LPA 激活码', true);
-  const btn = $('btnDownload'); btn.disabled = true; btn.textContent = '正在下载并写入 eUICC...';
+  const btn = $('btnDownload'); btn.disabled = true; btn.textContent = '下载写入中...';
   try{
     const res = await api('/api/esim/download', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activationCode,confirmationCode})});
-    toast(`写卡成功！(seq=${res.seqNumber})`);
-    $('lpaCode').value = ''; $('lpaCc').value = '';
-    loadEsim();
+    toast(`写卡成功 (seq=${res.seqNumber})`); $('lpaCode').value=''; $('lpaCc').value=''; loadEsim();
   }catch(e){ toast('写卡失败: '+e.message, true); }
   finally{ btn.disabled = false; btn.textContent = '下载并写入 eUICC'; }
 }
-
 async function processNotif(seq){
-  try{
-    await api('/api/esim/notification/process', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seqNumber:seq,remove:true})});
-    toast(`通知 #${seq} 已上报并清理`); loadEsim();
-  }catch(e){ toast(e.message, true); }
+  try{ await api('/api/esim/notification/process', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seqNumber:seq,remove:true})}); toast(`通知 #${seq} 已处理`); loadEsim(); }
+  catch(e){ toast(e.message, true); }
 }
 
 async function loadSms(){
-  try{
-    const d = await api('/api/sms');
-    const msgs = d.messages || [];
-    $('smsCount').textContent = msgs.length;
-    $('smsList').innerHTML = msgs.length ? msgs.map(m => `
-      <div class="item">
-        <div class="item-head">
-          <div>
-            <span class="badge ${m.direction==='in'?'green':'blue'}">${m.direction==='in'?'收':'发'}</span>
-            <span class="badge">${esc((m.channel||'ims').toUpperCase())}</span>
-            <strong class="mono">${esc(m.peer)}</strong>
-          </div>
-          <span class="stat-sub">${esc(m.timestamp)}</span>
-        </div>
-        <div style="white-space:pre-wrap;word-break:break-word;margin-top:4px">${esc(m.text)}</div>
-      </div>
-    `).join('') : '<div class="stat-sub">暂无短信记录</div>';
-  }catch(e){ toast(e.message, true); }
+  try{ const d = await api('/api/sms'); lastMsgs = d.messages || []; renderSms(); }
+  catch(e){ toast(e.message, true); }
 }
-
+function renderSms(){
+  const f = $('smsFilter').value;
+  const list = f==='all' ? lastMsgs : lastMsgs.filter(m => m.direction===f);
+  $('smsCount').textContent = list.length;
+  $('navSmsCnt').textContent = lastMsgs.length;
+  $('smsList').innerHTML = list.length ? list.map(m => `
+    <div class="item">
+      <div class="item-h">
+        <div><span class="badge ${m.direction==='in'?'green':'blue'}">${m.direction==='in'?'收':'发'}</span> <span class="badge">${esc((m.channel||'ims').toUpperCase())}</span> <strong class="mono">${esc(maskStr(m.peer,4))}</strong></div>
+        <span class="kpi-sub">${esc(m.timestamp)}</span>
+      </div>
+      <div style="white-space:pre-wrap;word-break:break-word;margin-top:4px">${esc(m.text)}</div>
+      ${m.otp ? `<div class="otp-chip" onclick="copyTxt('${esc(m.otp)}')">📋 一键复制验证码: ${esc(m.otp)}</div>` : ''}
+    </div>`).join('') : '<div class="kpi-sub">暂无短信记录</div>';
+}
+function copyTxt(t){ navigator.clipboard?.writeText(t).then(()=>toast('已复制: '+t)).catch(()=>toast('验证码: '+t)); }
 async function sendSms(){
   const to = $('smsTo').value.trim(), text = $('smsBody').value.trim(), channel = $('smsCh').value;
-  if(!to || !text) return toast('请填写收件人和内容', true);
+  if(!to || !text) return toast('请填写号码与内容', true);
   const btn = $('btnSendSms'); btn.disabled = true;
-  try{
-    const r = await api('/api/sms/send', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to,text,channel})});
-    toast(`已通过 ${r.message.channel.toUpperCase()} 提交发送`);
-    $('smsBody').value = '';
-    loadSms();
-  }catch(e){ toast('发送失败: '+e.message, true); }
+  try{ const r = await api('/api/sms/send', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to,text,channel})}); toast(`已通过 ${r.message.channel.toUpperCase()} 提交发送`); $('smsBody').value=''; loadSms(); }
+  catch(e){ toast('发送失败: '+e.message, true); }
   finally{ btn.disabled = false; }
 }
-
+async function clearSms(){
+  if(!confirm('确认清空本地短信日志？')) return;
+  try{ await api('/api/sms', {method:'DELETE'}); toast('短信记录已清空'); loadSms(); } catch(e){ toast(e.message, true); }
+}
 async function reinitSms(){
-  try{
-    const r = await api('/api/sms/reinit', {method:'POST'});
-    toast(r.message || '已触发原厂短信热恢复');
-  }catch(e){ toast(e.message, true); }
+  try{ const r = await api('/api/sms/reinit', {method:'POST'}); toast(r.message||'已热恢复'); } catch(e){ toast(e.message, true); }
 }
 
 async function loadIms(){
   try{
-    const d = await api('/api/ims');
-    const ims = d.ims || {};
-    const cfg = ims.config || {};
+    const d = await api('/api/ims'); const ims = d.ims || {}, cfg = ims.config || {};
     $('imsModeVal').textContent = `${(ims.mode||'--').toUpperCase()} · ${ims.state||'stopped'}`;
-    $('imsPidVal').textContent = `PID ${ims.pid||'--'} · 内存 ${ims.rssKb||0} KB`;
-    $('imsNumVal').textContent = ims.msisdn || '(未注册)';
+    $('imsPidVal').textContent = `PID ${ims.pid||'--'}`;
+    $('imsRssVal').textContent = `引擎常驻内存 ${ims.rssKb||0} KB`;
+    $('imsNumVal').textContent = ims.msisdn ? maskStr(ims.msisdn, 4) : '(未注册)';
     $('imsSmsCnt').textContent = ims.smsCount || 0;
-    $('imsIp6Val').textContent = ims.ipv6 || '--';
-    $('imsPcscfVal').textContent = 'P-CSCF: ' + (ims.pcscf || '--');
-
-    $('imsMode').value = cfg.mode || 'auto';
-    $('imsApn').value = cfg.apn || 'ims';
-    $('imsCid').value = cfg.cid || 2;
-    $('imsIface').value = cfg.iface || 'wan2';
-    $('imsEpdg').value = cfg.epdg || '';
-    $('imsWebhook').value = cfg.webhook || '';
-    $('imsLog').textContent = (ims.logTail && ims.logTail.length) ? ims.logTail.join('\n') : '(暂无日志)';
+    $('imsIp6Val').textContent = maskStr(ims.ipv6, 6);
+    $('imsPcscfVal').textContent = 'P-CSCF: ' + maskStr(ims.pcscf, 6);
+    $('imsMode').value = cfg.mode || 'auto'; $('imsApn').value = cfg.apn || 'ims';
+    $('imsCid').value = cfg.cid || 2; $('imsIface').value = cfg.iface || 'wan2';
+    $('imsEpdg').value = cfg.epdg || ''; $('imsWebhook').value = cfg.webhook || '';
+    $('imsLog').textContent = (ims.logTail&&ims.logTail.length) ? ims.logTail.join('\n') : '(暂无日志)';
   }catch(e){ toast(e.message, true); }
 }
-
 async function saveIms(){
-  const body = {
-    mode: $('imsMode').value,
-    apn: $('imsApn').value.trim() || 'ims',
-    cid: Number($('imsCid').value) || 2,
-    iface: $('imsIface').value.trim() || 'wan2',
-    epdg: $('imsEpdg').value.trim(),
-    webhook: $('imsWebhook').value.trim(),
-  };
-  try{
-    await api('/api/ims', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    toast('IMS 配置已应用并重启');
-    setTimeout(()=>{ loadIms(); loadOverview(); }, 1500);
-  }catch(e){ toast(e.message, true); }
+  const body = {mode:$('imsMode').value, apn:$('imsApn').value.trim()||'ims', cid:Number($('imsCid').value)||2, iface:$('imsIface').value.trim()||'wan2', epdg:$('imsEpdg').value.trim(), webhook:$('imsWebhook').value.trim()};
+  try{ await api('/api/ims', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); toast('IMS 配置已应用'); setTimeout(()=>{loadIms();loadOverview();},1500); }
+  catch(e){ toast(e.message, true); }
 }
 
 async function loadWifi(){
   try{
-    const d = await api('/api/wifi');
-    const wf = d.wifi || {};
-    const c = wf.config || {};
-    $('wfSsid').value = c.ssid || '';
-    $('wfPass').value = c.password || '';
-    $('wfAuth').value = c.authMode || 'WPA2PSK';
-    $('wfChan').value = c.channel ?? 0;
-    $('wfMax').value = c.maxClients ?? 16;
-    $('wfEnabled').checked = !!c.enabled;
-    $('wfWifi6').checked = !!c.wifi6Enabled;
-    $('wfHide').checked = !!c.hideSsid;
-
-    const clis = wf.clients || [];
-    $('cliCount').textContent = clis.length;
+    const d = await api('/api/wifi'); const wf = d.wifi || {}, c = wf.config || {};
+    $('wfSsid').value = c.ssid||''; $('wfPass').value = c.password||''; $('wfAuth').value = c.authMode||'WPA2PSK';
+    $('wfChan').value = c.channel??0; $('wfMax').value = c.maxClients??16;
+    $('wfEnabled').checked = !!c.enabled; $('wfWifi6').checked = !!c.wifi6Enabled; $('wfHide').checked = !!c.hideSsid;
+    const clis = wf.clients || []; $('cliCount').textContent = clis.length;
     $('cliList').innerHTML = clis.length ? clis.map(x => `
-      <div class="kv">
-        <span><strong>${esc(x.hostname||'未知设备')}</strong> <span class="badge ${x.active?'green':''}">${x.active?'在线':'租约'}</span></span>
-        <span class="mono">${esc(x.ip)} · ${esc(x.mac)}</span>
-      </div>
-    `).join('') : '<div class="stat-sub">暂无已连接客户端</div>';
+      <div class="kv"><span><strong>${esc(x.hostname||'未知终端')}</strong> <span class="badge ${x.active?'green':''}">${x.active?'在线':'租约'}</span></span>
+      <span class="mono">${esc(maskStr(x.ip,4))} · ${esc(maskStr(x.mac,4))}</span></div>`).join('') : '<div class="kpi-sub">暂无客户端</div>';
   }catch(e){ toast(e.message, true); }
 }
-
 async function saveWifi(){
-  const body = {
-    enabled: $('wfEnabled').checked,
-    ssid: $('wfSsid').value.trim(),
-    password: $('wfPass').value,
-    authMode: $('wfAuth').value,
-    channel: Number($('wfChan').value) || 0,
-    hideSsid: $('wfHide').checked,
-    maxClients: Number($('wfMax').value) || 16,
-    wifi6Enabled: $('wfWifi6').checked,
-  };
-  try{
-    await api('/api/wifi', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    toast('Wi-Fi 设置已保存生效');
-    loadWifi();
-  }catch(e){ toast(e.message, true); }
+  const body = {enabled:$('wfEnabled').checked, ssid:$('wfSsid').value.trim(), password:$('wfPass').value, authMode:$('wfAuth').value, channel:Number($('wfChan').value)||0, hideSsid:$('wfHide').checked, maxClients:Number($('wfMax').value)||16, wifi6Enabled:$('wfWifi6').checked};
+  try{ await api('/api/wifi', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); toast('Wi-Fi 设置已生效'); loadWifi(); loadOverview(); }
+  catch(e){ toast(e.message, true); }
 }
 
-async function applyBands(resetAll){
-  const bands = resetAll ? [] : [...document.querySelectorAll('#bandChecks input:checked')].map(x=>Number(x.value));
+function syncNotifyHints(){
+  const ch = $('nfCh').value;
+  const ph = {feishu:'https://open.feishu.cn/open-apis/bot/v2/hook/xxx', bark:'https://api.day.app/your_key', telegram:'https://api.telegram.org (留空默认官方)', wecom:'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx', dingtalk:'https://oapi.dingtalk.com/robot/send?access_token=xxx', pushplus:'无需填写（填下方 Token 即可）', webhook:'https://your-server.com/sms-hook'};
+  $('nfUrl').placeholder = ph[ch] || '';
+}
+async function loadNotify(){
   try{
-    await api('/api/system/bands', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bands})});
-    toast(resetAll ? '已恢复默认全频段' : '锁频指令已下发');
-    loadOverview();
-  }catch(e){ toast(e.message, true); }
+    const d = await api('/api/notify'); const n = d.notify || {};
+    $('nfCh').value = n.channel||'feishu'; $('nfPrefix').value = n.titlePrefix||'[U10S SMS]';
+    $('nfUrl').value = n.url||''; $('nfToken').value = n.token||''; $('nfTarget').value = n.target||'';
+    $('nfEnabled').checked = !!n.enabled; syncNotifyHints();
+  }catch(e){}
+}
+function getNotifyBody(){
+  return {enabled:$('nfEnabled').checked, channel:$('nfCh').value, url:$('nfUrl').value.trim(), token:$('nfToken').value.trim(), target:$('nfTarget').value.trim(), titlePrefix:$('nfPrefix').value.trim()||'[U10S SMS]'};
+}
+async function saveNotify(){
+  try{ await api('/api/notify', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(getNotifyBody())}); toast('转发配置已保存'); }
+  catch(e){ toast(e.message, true); }
+}
+async function testNotify(){
+  try{ const r = await api('/api/notify/test', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(getNotifyBody())}); toast('测试推送成功: '+(r.response||'OK')); }
+  catch(e){ toast('测试推送失败: '+e.message, true); }
+}
+async function runAt(cmd){
+  const c = cmd || $('atInput').value.trim(); if(!c) return;
+  $('atInput').value = c; $('atOut').textContent = `>>> ${c}\n执行中...`;
+  try{ const r = await api('/api/system/at', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:c})}); $('atOut').textContent = `>>> ${c}\n${r.response}`; }
+  catch(e){ $('atOut').textContent = `>>> ${c}\nERROR: ${e.message}`; }
+}
+async function rebootDev(){
+  if(!confirm('确认重启 ZTE U10S 设备？')) return;
+  try{ await api('/api/system/reboot', {method:'POST'}); toast('设备正在重启...'); } catch(e){ toast(e.message, true); }
 }
 
-function refreshAll(){ loadOverview(); loadEsim(); loadSms(); loadIms(); loadWifi(); }
-refreshAll();
-setInterval(loadOverview, 15000);
+loadOverview(); loadEsim(); loadSms();
+setInterval(loadOverview, 5000);
 </script>
 </body>
 </html>
