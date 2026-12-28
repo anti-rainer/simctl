@@ -27,12 +27,12 @@ build-ims:
 		-o dist/u10s-ims
 	ls -lh dist/u10s-ims
 
-# Cross-compile Rust simctl static binary for ZTE U10S (requires rustup target armv7-unknown-linux-musleabi + cargo-zigbuild or musl-gcc)
+# Cross-compile pure soft-float Rust simctl static binary for ZTE U10S (NO VFP/NEON!)
 build-u10s:
 	mkdir -p dist
-	RUSTFLAGS="-C target-feature=-vfp2,-vfp3,-neon" \
-		cargo zigbuild --release --target armv7-unknown-linux-musleabi
-	cp target/armv7-unknown-linux-musleabi/release/simctl dist/simctl-u10s
+	RUSTFLAGS="-C linker=rust-lld -C target-feature=+crt-static" \
+		cargo build --release --target arm-unknown-linux-musleabi
+	cp target/arm-unknown-linux-musleabi/release/simctl dist/simctl-u10s
 	ls -lh dist/simctl-u10s
 
 clean:

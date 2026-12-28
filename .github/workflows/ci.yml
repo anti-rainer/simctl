@@ -20,19 +20,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: armv7-unknown-linux-musleabi
-      - name: Install Zig & cargo-zigbuild
+          targets: arm-unknown-linux-musleabi
+      - name: Install Zig (for C IMS engine)
         run: |
-          pip install ziglang cargo-zigbuild
+          pip install ziglang
           python3 -m ziglang version
-      - name: Build simctl (Rust Axum static ARMv7 soft-float)
+      - name: Build simctl (Pure soft-float Rust Axum static ARM musl)
         env:
-          RUSTFLAGS: "-C target-feature=-vfp2,-vfp3,-neon"
+          RUSTFLAGS: "-C linker=rust-lld -C target-feature=+crt-static"
         run: |
           mkdir -p dist
-          cargo zigbuild --release --target armv7-unknown-linux-musleabi
-          cp target/armv7-unknown-linux-musleabi/release/simctl dist/simctl-armv7-musleabi
-          ls -lh dist/simctl-armv7-musleabi
+          cargo build --release --target arm-unknown-linux-musleabi
+          cp target/arm-unknown-linux-musleabi/release/simctl dist/simctl-arm-musleabi
+          ls -lh dist/simctl-arm-musleabi
+          readelf -A dist/simctl-arm-musleabi | tee /tmp/arm_attrs.txt
+          if grep -qi "VFP" /tmp/arm_attrs.txt; then echo "ERROR: VFP instruction detected!"; exit 1; fi
       - name: Build u10s-ims (Pure-C VoLTE + VoWiFi static ARMv7 soft-float)
         run: |
           git clone --depth 1 --branch v2.28.9 https://github.com/Mbed-TLS/mbedtls.git /tmp/mbedtls
@@ -45,9 +47,9 @@ jobs:
             /tmp/mbedtls/library/sha256.c /tmp/mbedtls/library/md5.c \
             /tmp/mbedtls/library/bignum.c /tmp/mbedtls/library/base64.c \
             /tmp/mbedtls/library/platform_util.c /tmp/mbedtls/library/constant_time.c \
-            -o dist/u10s-ims-armv7-musleabi
-          ls -lh dist/u10s-ims-armv7-musleabi
+            -o dist/u10s-ims-arm-musleabi
+          ls -lh dist/u10s-ims-arm-musleabi
       - uses: actions/upload-artifact@v4
         with:
-          name: simctl-u10s-armv7
+          name: simctl-u10s-arm
           path: dist/*

@@ -59,10 +59,17 @@ fn parse_args() -> Config {
     cfg
 }
 
-// Single-threaded Tokio runtime minimizes RAM overhead on 24MB ZTE U10S.
-#[tokio::main(flavor = "current_thread")]
-async fn main() {
+// Parse CLI flags first, then start a single-threaded Tokio runtime for 24MB RAM ZTE U10S.
+fn main() {
     let cfg = parse_args();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("failed to build tokio current_thread runtime");
+    rt.block_on(run_server(cfg));
+}
+
+async fn run_server(cfg: Config) {
     let listen = cfg.listen.clone();
     let demo = cfg.demo;
     let at_dev = cfg.at_dev.clone();

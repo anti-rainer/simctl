@@ -28,8 +28,8 @@ cargo run -- --demo --listen 127.0.0.1:9090
 > Always store binaries on `/zfota` (UBIFS, ~26 MB free) rather than `/mnt/userdata` (JFFS2) to avoid dirty-cache OOM on 24 MB RAM.
 
 ```sh
-adb push dist/u10s-ims-armv7-musleabi /zfota/u10s-ims
-adb push dist/simctl-armv7-musleabi /zfota/simctl
+adb push dist/u10s-ims-arm-musleabi /zfota/u10s-ims
+adb push dist/simctl-arm-musleabi /zfota/simctl
 adb shell 'chmod +x /zfota/u10s-ims /zfota/simctl'
 
 # Start pure-software VoLTE/VoWiFi daemon (uses /dev/rpm1)
