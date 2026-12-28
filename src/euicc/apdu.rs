@@ -17,9 +17,20 @@ impl<'a> ApduSession<'a> {
     pub fn open(at: &'a AtClient, aid: &str) -> Result<Self, String> {
         let sess = at.session()?;
         let cmd = format!("AT+CCHO=\"{}\"", aid);
-        let resp = sess.exec(&cmd, 4000)?;
-        let ch = parse_ccho_channel(&resp)?;
-        Ok(Self { at: sess, channel: ch })
+        let mut last_err = String::new();
+        // Retry briefly if SIM is still completing STK REFRESH after hot eSIM switch
+        for attempt in 0..5 {
+            match sess.exec(&cmd, 4000).and_then(|r| parse_ccho_channel(&r)) {
+                Ok(ch) => return Ok(Self { at: sess, channel: ch }),
+                Err(e) => {
+                    last_err = e;
+                    if attempt < 4 {
+                        std::thread::sleep(std::time::Duration::from_millis(800));
+                    }
+                }
+            }
+        }
+        Err(last_err)
     }
 
     /// Transmit one raw ISO-7816 APDU and automatically follow `61XX` / `6CXX` responses.

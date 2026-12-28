@@ -199,7 +199,7 @@ pub fn apply_and_restart(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus,
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(log_file))
         .stderr(std::process::Stdio::from(log_err))
-        .spawn()
+        .status()
         .map_err(|e| format!("spawn {} failed: {}", bin, e))?;
 
     std::thread::sleep(std::time::Duration::from_millis(600));

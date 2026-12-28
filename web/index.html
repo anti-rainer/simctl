@@ -681,11 +681,11 @@ function renderOverview(d){
   }
 }
 
-async function loadOverview(){
+async function loadOverview(silent=true){
   try{
     const d = await fetch('/api/overview').then(r=>r.json());
     renderOverview(d);
-  }catch(e){ toast('状态刷新失败: '+e.message, true); }
+  }catch(e){ if(!silent) toast('状态刷新失败: '+e.message, true); }
 }
 
 async function cellCtrl(action, extra={}){
@@ -802,8 +802,8 @@ async function profileOp(op, iccid){
   try{
     toast(op==='enable' ? '正在热切卡并触发 STK Refresh...' : '正在停用配置...');
     await api('/api/esim/'+op, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iccid,refresh:true})});
-    toast(op==='enable' ? '切卡成功！等待 4 秒基带刷新 SIM（12秒后自动重连 VoLTE）' : '已停用');
-    setTimeout(async () => { await loadEsim(); await loadOverview(); }, op==='enable' ? 4000 : 1200);
+    toast(op==='enable' ? '切卡成功！等待 6 秒基带刷新 SIM（12秒后自动重连 VoLTE）' : '已停用');
+    setTimeout(async () => { await loadEsim(); await loadOverview(true); }, op==='enable' ? 6000 : 1500);
   }catch(e){ toast(e.message, true); }
 }
 async function renameProfile(iccid, cur){

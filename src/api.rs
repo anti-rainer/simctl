@@ -50,9 +50,11 @@ async fn index_handler() -> Html<&'static str> {
 }
 
 fn err_resp(msg: impl Into<String>) -> (StatusCode, Json<Value>) {
+    let m = msg.into();
+    eprintln!("[simctl err] {}", m);
     (
         StatusCode::BAD_REQUEST,
-        Json(json!({ "ok": false, "error": msg.into() })),
+        Json(json!({ "ok": false, "error": m })),
     )
 }
 
