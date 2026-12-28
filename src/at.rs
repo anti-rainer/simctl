@@ -59,8 +59,8 @@ impl AtClient {
         }
         let _fd_guard = FdGuard(fd);
 
-        // Drain stale URC bytes with 20ms timeout
-        let mut drain = [0u8; 512];
+        // Drain stale URC bytes with 20ms timeout (4096B so rpmsg frames are never truncated)
+        let mut drain = [0u8; 4096];
         while wait_readable(fd, 20) {
             let r = unsafe { libc::read(fd, drain.as_mut_ptr() as *mut _, drain.len()) };
             if r <= 0 {
@@ -128,8 +128,8 @@ fn read_until<F>(fd: libc::c_int, timeout_ms: i32, done: F) -> String
 where
     F: Fn(&str) -> bool,
 {
-    let mut out = Vec::with_capacity(512);
-    let mut buf = [0u8; 512];
+    let mut out = Vec::with_capacity(1024);
+    let mut buf = [0u8; 4096];
     let mut elapsed = 0i32;
 
     while elapsed < timeout_ms {

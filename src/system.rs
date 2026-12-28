@@ -79,7 +79,8 @@ fn read_battery() -> BatteryInfo {
     let cap = read_sys_str(&format!("{}/capacity", base))
         .and_then(|s| s.parse::<i32>().ok())
         .unwrap_or(-1);
-    let volt = read_sys_str(&format!("{}/voltage_now", base))
+    let volt = read_sys_str(&format!("{}/adc1", base))
+        .or_else(|| read_sys_str(&format!("{}/voltage_now", base)))
         .and_then(|s| s.parse::<i32>().ok())
         .map(|v| if v > 10000 { v / 1000 } else { v })
         .unwrap_or(0);
