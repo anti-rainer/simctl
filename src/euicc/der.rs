@@ -17,15 +17,27 @@ pub struct DerBuilder {
 
 impl DerBuilder {
     pub fn empty(tag: u32) -> Self {
-        Self { tag, value: Vec::new(), children: Vec::new() }
+        Self {
+            tag,
+            value: Vec::new(),
+            children: Vec::new(),
+        }
     }
 
     pub fn bytes(tag: u32, value: impl Into<Vec<u8>>) -> Self {
-        Self { tag, value: value.into(), children: Vec::new() }
+        Self {
+            tag,
+            value: value.into(),
+            children: Vec::new(),
+        }
     }
 
     pub fn constructed(tag: u32, children: Vec<DerBuilder>) -> Self {
-        Self { tag, value: Vec::new(), children }
+        Self {
+            tag,
+            value: Vec::new(),
+            children,
+        }
     }
 
     pub fn pack(&self) -> Vec<u8> {
@@ -126,7 +138,11 @@ pub fn parse_one(data: &[u8]) -> Result<(DerNode<'_>, &[u8]), String> {
     };
 
     if off + len > data.len() {
-        return Err(format!("DER: truncated value (need {}, have {})", len, data.len() - off));
+        return Err(format!(
+            "DER: truncated value (need {}, have {})",
+            len,
+            data.len() - off
+        ));
     }
 
     let node = DerNode {
@@ -180,11 +196,11 @@ pub fn bytes_to_hex(b: &[u8]) -> String {
 
 pub fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, String> {
     let clean: Vec<u8> = hex.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    if clean.len() % 2 != 0 {
+    if !clean.len().is_multiple_of(2) {
         return Err("hex: odd length".into());
     }
     let mut out = Vec::with_capacity(clean.len() / 2);
-    for pair in clean.chunks_exact(2) {
+    for pair in clean.as_chunks::<2>().0 {
         let hi = hex_nibble(pair[0]).ok_or_else(|| "hex: invalid char".to_string())?;
         let lo = hex_nibble(pair[1]).ok_or_else(|| "hex: invalid char".to_string())?;
         out.push((hi << 4) | lo);

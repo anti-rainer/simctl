@@ -21,7 +21,12 @@ impl<'a> ApduSession<'a> {
         // Retry briefly if SIM is still completing STK REFRESH after hot eSIM switch
         for attempt in 0..5 {
             match sess.exec(&cmd, 4000).and_then(|r| parse_ccho_channel(&r)) {
-                Ok(ch) => return Ok(Self { at: sess, channel: ch }),
+                Ok(ch) => {
+                    return Ok(Self {
+                        at: sess,
+                        channel: ch,
+                    })
+                }
                 Err(e) => {
                     last_err = e;
                     if attempt < 4 {
@@ -136,7 +141,10 @@ fn parse_ccho_channel(resp: &str) -> Result<u8, String> {
             }
         }
     }
-    Err(format!("Unable to parse logical channel from: {}", resp.trim()))
+    Err(format!(
+        "Unable to parse logical channel from: {}",
+        resp.trim()
+    ))
 }
 
 fn parse_csim_bytes(resp: &str) -> Result<Vec<u8>, String> {
@@ -147,8 +155,7 @@ fn parse_csim_bytes(resp: &str) -> Result<Vec<u8>, String> {
     let comma = after
         .find(',')
         .ok_or_else(|| format!("Malformed +CSIM: {}", resp.trim()))?;
-    let hex_part = after[comma + 1..]
-        .trim_start_matches(|c: char| c == ' ' || c == '"');
+    let hex_part = after[comma + 1..].trim_start_matches([' ', '"']);
     let hex: String = hex_part
         .chars()
         .take_while(|c| c.is_ascii_hexdigit())

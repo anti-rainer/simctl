@@ -21,9 +21,9 @@ static void usage(const char *prog) {
            "  --epdg <host>               Override ePDG hostname (vowifi mode)\n"
            "  --imsi / --mcc / --mnc      Override SIM identity\n"
            "  --log <path>                Received SMS log file\n"
+           "  --call-log <path>           Incoming call event log file\n"
            "  --status <path>             Status JSON path\n"
            "  --outbox <path>             MO SMS outbox queue file\n"
-           "  --webhook <url>             Optional HTTP webhook URL\n"
            "  --once                      Register once and exit\n"
            "  --daemon                    Fork to background\n", prog);
 }
@@ -36,9 +36,9 @@ int main(int argc, char **argv) {
     const char *epdg = NULL;
     const char *apn = "ims";
     const char *sms_log = "/mnt/userdata/vowifi_sms.log";
+    const char *call_log = "/mnt/userdata/simctl_calls.log";
     const char *status_path = "/tmp/vowifi_status.json";
     const char *outbox_path = "/tmp/u10s-ims.outbox";
-    const char *webhook = NULL;
     char imsi_buf[32] = "";
     char mcc[8] = "";
     char mnc[8] = "";
@@ -60,9 +60,9 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--mnc") == 0 && i + 1 < argc) { snprintf(mnc, sizeof(mnc), "%s", argv[++i]); mnc_fixed = 1; }
         else if (strcmp(argv[i], "--apn") == 0 && i + 1 < argc) apn = argv[++i];
         else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc) sms_log = argv[++i];
+        else if (strcmp(argv[i], "--call-log") == 0 && i + 1 < argc) call_log = argv[++i];
         else if (strcmp(argv[i], "--status") == 0 && i + 1 < argc) status_path = argv[++i];
         else if (strcmp(argv[i], "--outbox") == 0 && i + 1 < argc) outbox_path = argv[++i];
-        else if (strcmp(argv[i], "--webhook") == 0 && i + 1 < argc) webhook = argv[++i];
         else if (strcmp(argv[i], "--once") == 0) oneshot = 1;
         else if (strcmp(argv[i], "--daemon") == 0) {
             if (fork() > 0) _exit(0);
@@ -113,9 +113,9 @@ int main(int argc, char **argv) {
             .mode_name = "vowifi",
             .pani = NULL,
             .sms_log_path = sms_log,
+            .call_log_path = call_log,
             .status_path = status_path,
             .outbox_path = outbox_path,
-            .webhook_url = webhook,
             .stop_flag = &g_stop,
             .oneshot = oneshot,
         };

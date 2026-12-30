@@ -135,7 +135,9 @@ pub async fn post_json(
     tls.write_all(&body)
         .await
         .map_err(|e| format!("ES9+: write body: {}", e))?;
-    tls.flush().await.map_err(|e| format!("ES9+: flush: {}", e))?;
+    tls.flush()
+        .await
+        .map_err(|e| format!("ES9+: flush: {}", e))?;
 
     let mut raw = Vec::new();
     tokio::time::timeout(Duration::from_secs(30), tls.read_to_end(&mut raw))
@@ -159,7 +161,10 @@ pub async fn post_json(
     let val: Value =
         serde_json::from_str(&trimmed).map_err(|e| format!("ES9+ JSON parse: {}", e))?;
 
-    if let Some(st) = val.pointer("/header/functionExecutionStatus/status").and_then(|v| v.as_str()) {
+    if let Some(st) = val
+        .pointer("/header/functionExecutionStatus/status")
+        .and_then(|v| v.as_str())
+    {
         if st.starts_with("Failed") {
             let subj = val
                 .pointer("/header/functionExecutionStatus/statusCodeData/subjectCode")
@@ -192,9 +197,10 @@ fn parse_http_response(raw: &[u8]) -> Result<(u16, Vec<u8>), String> {
         .and_then(|s| s.parse::<u16>().ok())
         .ok_or_else(|| format!("ES9+: bad HTTP status line: {}", status_line))?;
 
-    let is_chunked = hdr_str
-        .lines()
-        .any(|l| l.to_ascii_lowercase().starts_with("transfer-encoding:") && l.to_ascii_lowercase().contains("chunked"));
+    let is_chunked = hdr_str.lines().any(|l| {
+        l.to_ascii_lowercase().starts_with("transfer-encoding:")
+            && l.to_ascii_lowercase().contains("chunked")
+    });
 
     let body_raw = &raw[sep + 4..];
     if !is_chunked {

@@ -35,7 +35,10 @@ impl AtClient {
 
     /// Acquire exclusive session lock across multiple AT commands.
     pub fn session(&self) -> Result<AtSession<'_>, String> {
-        let guard = self.lock.lock().map_err(|_| "AT mutex poisoned".to_string())?;
+        let guard = self
+            .lock
+            .lock()
+            .map_err(|_| "AT mutex poisoned".to_string())?;
         Ok(AtSession {
             client: self,
             _guard: guard,
@@ -44,7 +47,10 @@ impl AtClient {
 
     /// Send a single AT command and read until `OK`, `ERROR`, or timeout.
     pub fn exec(&self, cmd: &str, timeout_ms: i32) -> Result<String, String> {
-        let _guard = self.lock.lock().map_err(|_| "AT mutex poisoned".to_string())?;
+        let _guard = self
+            .lock
+            .lock()
+            .map_err(|_| "AT mutex poisoned".to_string())?;
         self.exec_raw(cmd, None, timeout_ms)
     }
 
@@ -56,7 +62,10 @@ impl AtClient {
         pdu_body: &str,
         timeout_ms: i32,
     ) -> Result<String, String> {
-        let _guard = self.lock.lock().map_err(|_| "AT mutex poisoned".to_string())?;
+        let _guard = self
+            .lock
+            .lock()
+            .map_err(|_| "AT mutex poisoned".to_string())?;
         self.exec_raw(cmd, Some(pdu_body), timeout_ms)
     }
 
@@ -142,7 +151,10 @@ fn write_all_fd(fd: libc::c_int, mut buf: &[u8]) -> Result<(), String> {
     while !buf.is_empty() {
         let w = unsafe { libc::write(fd, buf.as_ptr() as *const _, buf.len()) };
         if w <= 0 {
-            return Err(format!("AT write failed: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "AT write failed: {}",
+                std::io::Error::last_os_error()
+            ));
         }
         buf = &buf[w as usize..];
     }

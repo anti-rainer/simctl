@@ -1,8 +1,9 @@
 #!/bin/sh
-# SimCtl + u10s-ims startup script for ZTE U10S (/zfota/start-simctl.sh)
+# SimCtl + u10s-ims startup script for ZTE U10S / F32 Pro (/zfota/start-simctl.sh)
+# F32 Pro mounts /tmp noexec; runtime scripts live on /mnt/userdata instead.
 trap '' HUP
 
-PORT="${SIMCTL_PORT:-9090}"
+PORT="${SIMCTL_PORT:-8088}"
 AT_DEV="${SIMCTL_AT:-/dev/rpm2}"
 IMS_AT="${SIMCTL_IMS_AT:-/dev/rpm1}"
 
@@ -15,6 +16,10 @@ if [ "${SIMCTL_NOW:-0}" != "1" ]; then
     done
     sleep 6
 fi
+
+mkdir -p /mnt/userdata 2>/dev/null || true
+# Clients behind the AP must be able to forward through wlan0-vxd (F32 Pro starts with 0)
+echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true
 
 # Safe TCP buffer tuning for 24MB RAM + international roaming latency
 echo 524288 > /proc/sys/net/core/rmem_max 2>/dev/null || true
@@ -47,6 +52,7 @@ fi
 if [ "$IMS_MODE" != "off" ] && [ -x /zfota/u10s-ims ]; then
     [ "${SIMCTL_NOW:-0}" = "1" ] || sleep 4
     /zfota/u10s-ims --mode "$IMS_MODE" --at "$IMS_AT" --apn ims --cid 2 --iface wan2 \
-        --log /mnt/userdata/vowifi_sms.log --status /tmp/vowifi_status.json \
-        --outbox /tmp/u10s-ims.outbox --daemon </dev/null >/tmp/u10s-ims.log 2>&1
+        --log /mnt/userdata/vowifi_sms.log --call-log /mnt/userdata/simctl_calls.log \
+        --status /tmp/vowifi_status.json --outbox /tmp/u10s-ims.outbox --daemon \
+        </dev/null >/tmp/u10s-ims.log 2>&1
 fi

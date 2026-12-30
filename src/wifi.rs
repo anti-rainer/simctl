@@ -143,13 +143,15 @@ fn patch_hostapd_conf(orig: &str, req: &WifiConfig, is_open: bool) -> String {
         match key {
             "ssid" => lines.push(format!("ssid={}", req.ssid.trim())),
             "channel" => lines.push(format!("channel={}", req.channel)),
-            "ignore_broadcast_ssid" => {
-                lines.push(format!("ignore_broadcast_ssid={}", if req.hide_ssid { 1 } else { 0 }))
-            }
+            "ignore_broadcast_ssid" => lines.push(format!(
+                "ignore_broadcast_ssid={}",
+                if req.hide_ssid { 1 } else { 0 }
+            )),
             "max_num_sta" => lines.push(format!("max_num_sta={}", req.max_clients.clamp(1, 32))),
-            "ieee80211ax" => {
-                lines.push(format!("ieee80211ax={}", if req.wifi6_enabled { 1 } else { 0 }))
-            }
+            "ieee80211ax" => lines.push(format!(
+                "ieee80211ax={}",
+                if req.wifi6_enabled { 1 } else { 0 }
+            )),
             "wpa" => {
                 saw_wpa = true;
                 if !is_open {
@@ -186,10 +188,21 @@ fn list_clients(cfg: &Config) -> Vec<WifiClient> {
     if let Ok(raw) = fs::read(&cfg.udhcpd_leases_path) {
         let mut off = if raw.len() >= 8 { 8 } else { 0 };
         while off + 36 <= raw.len() {
-            let ip = format!("{}.{}.{}.{}", raw[off + 4], raw[off + 5], raw[off + 6], raw[off + 7]);
+            let ip = format!(
+                "{}.{}.{}.{}",
+                raw[off + 4],
+                raw[off + 5],
+                raw[off + 6],
+                raw[off + 7]
+            );
             let mac = format!(
                 "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
-                raw[off + 8], raw[off + 9], raw[off + 10], raw[off + 11], raw[off + 12], raw[off + 13]
+                raw[off + 8],
+                raw[off + 9],
+                raw[off + 10],
+                raw[off + 11],
+                raw[off + 12],
+                raw[off + 13]
             );
             let hslice = &raw[off + 14..off + 34];
             let hlen = hslice.iter().position(|&b| b == 0).unwrap_or(hslice.len());
@@ -276,7 +289,9 @@ const WPA_CTRL_DIR: &str = "/etc_rw/wifi/sockets";
 const WPA_CONF_PATH: &str = "/tmp/simctl_wpa.conf";
 const WPA_PID_PATH: &str = "/tmp/simctl_wpa_vxd.pid";
 const UDHCPC_PID_PATH: &str = "/tmp/simctl_udhcpc_vxd.pid";
-const UDHCPC_HOOK_PATH: &str = "/tmp/simctl_vxd_dhcp.sh";
+// The hook is exec()'d by udhcpc. F32 Pro mounts /tmp as noexec, so keep the
+// hook on the writable persistent partition (which is mounted exec).
+const UDHCPC_HOOK_PATH: &str = "/mnt/userdata/simctl_vxd_dhcp.sh";
 const LEASE_JSON_PATH: &str = "/tmp/simctl_vxd_lease.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -394,21 +409,42 @@ fn stop_wpa_only() {
     let _ = Command::new("killall").arg("wpa_supplicant").status();
 }
 
-fn ensure_vxd_ready() {
+fn ensure_vxd_ready() -> Result<(), String> {
     let _ = fs::create_dir_all(WPA_CTRL_DIR);
+    let iface_path = format!("/sys/class/net/{}", REPEATER_IFACE);
+    let mut present = false;
+    for _ in 0..40 {
+        if std::path::Path::new(&iface_path).exists() {
+            present = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    if !present {
+        return Err(format!(
+            "网卡 {} 尚未就绪（Wi-Fi 驱动仍在初始化）",
+            REPEATER_IFACE
+        ));
+    }
     // Replace placeholder 00:11:22:33:44:55 MAC with a deterministic locally-administered MAC
     if let Ok(mac) = fs::read_to_string(format!("/sys/class/net/{}/address", REPEATER_IFACE)) {
         if mac.trim().eq_ignore_ascii_case("00:11:22:33:44:55") {
             let base = nv_get("wifi_mac").unwrap_or_else(|| "02:00:00:00:00:10".into());
             if let Some(derived) = derive_vxd_mac(&base) {
-                let _ = Command::new("ifconfig").args([REPEATER_IFACE, "down"]).status();
+                let _ = Command::new("ifconfig")
+                    .args([REPEATER_IFACE, "down"])
+                    .status();
                 let _ = Command::new("ifconfig")
                     .args([REPEATER_IFACE, "hw", "ether", &derived])
                     .status();
             }
         }
     }
-    let _ = Command::new("ifconfig").args([REPEATER_IFACE, "up"]).status();
+    let _ = Command::new("ifconfig")
+        .args([REPEATER_IFACE, "up"])
+        .status();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    Ok(())
 }
 
 fn derive_vxd_mac(ap_mac: &str) -> Option<String> {
@@ -517,7 +553,7 @@ pub fn get_repeater_status(cfg: &Config) -> RepeaterStatus {
 pub fn scan_repeater() -> Result<Vec<ScannedAp>, String> {
     let was_running = wpa_is_alive();
     if !was_running {
-        ensure_vxd_ready();
+        ensure_vxd_ready()?;
         let conf = format!("ctrl_interface={}\nap_scan=1\n", WPA_CTRL_DIR);
         fs::write(WPA_CONF_PATH, conf).map_err(|e| format!("write temp wpa.conf: {}", e))?;
         let st = Command::new("/bin/wpa_supplicant")
@@ -545,7 +581,9 @@ pub fn scan_repeater() -> Result<Vec<ScannedAp>, String> {
 
     if !was_running {
         stop_wpa_only();
-        let _ = Command::new("ifconfig").args([REPEATER_IFACE, "down"]).status();
+        let _ = Command::new("ifconfig")
+            .args([REPEATER_IFACE, "down"])
+            .status();
     }
 
     Ok(parse_scan_results(&raw))
@@ -573,7 +611,7 @@ pub fn connect_repeater(cfg: &Config, req: &RepeaterConfig) -> Result<RepeaterSt
     stop_wpa_only();
     let _ = fs::remove_file(LEASE_JSON_PATH);
 
-    ensure_vxd_ready();
+    ensure_vxd_ready()?;
     let wpa_conf = format_wpa_conf(ssid, &req.password);
     fs::write(WPA_CONF_PATH, wpa_conf).map_err(|e| format!("write wpa.conf: {}", e))?;
 
@@ -663,10 +701,11 @@ pub fn disconnect_repeater(cfg: &Config) -> Result<RepeaterStatus, String> {
     Ok(get_repeater_status(cfg))
 }
 
-fn write_udhcpc_hook(prefer_wifi: bool) -> Result<(), String> {
+fn render_udhcpc_hook(prefer_wifi: bool, lease_path: &str) -> String {
     let pref = if prefer_wifi { "1" } else { "0" };
-    let script = format!(
+    format!(
         "#!/bin/sh\n\
+         # simctl Wi-Fi repeater DHCP hook (kept outside /tmp because F32 Pro mounts /tmp noexec)\n\
          case \"$1\" in\n\
            deconfig)\n\
              ifconfig \"$interface\" 0.0.0.0 2>/dev/null\n\
@@ -680,6 +719,7 @@ fn write_udhcpc_hook(prefer_wifi: bool) -> Result<(), String> {
            bound|renew)\n\
              [ -n \"$subnet\" ] && NM=\"netmask $subnet\"\n\
              ifconfig \"$interface\" \"$ip\" $NM up\n\
+             echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true\n\
              iptables -t nat -D POSTROUTING -o \"$interface\" -j MASQUERADE 2>/dev/null || true\n\
              iptables -t nat -A POSTROUTING -o \"$interface\" -j MASQUERADE\n\
              GW=\"\"\n\
@@ -694,11 +734,17 @@ fn write_udhcpc_hook(prefer_wifi: bool) -> Result<(), String> {
              fi\n\
              DNS_JSON=\"\"\n\
              if [ \"{pref}\" = \"1\" ] && [ -n \"$dns\" ]; then\n\
-               : > /etc_rw/dnsmasq.conf\n\
+               RESOLV_TMP=/tmp/simctl_resolv.$$\n\
+               : > \"$RESOLV_TMP\"\n\
                for d in $dns; do\n\
-                 echo \"nameserver $d\" >> /etc_rw/dnsmasq.conf\n\
+                 echo \"nameserver $d\" >> \"$RESOLV_TMP\"\n\
                done\n\
-               echo \"nameserver 1.1.1.1\" >> /etc_rw/dnsmasq.conf\n\
+               echo \"nameserver 1.1.1.1\" >> \"$RESOLV_TMP\"\n\
+               cat \"$RESOLV_TMP\" > /etc_rw/resolv.conf 2>/dev/null || true\n\
+               if [ -e /etc_rw/dnsmasq.conf ] || [ -L /etc_rw/dnsmasq.conf ]; then\n\
+                 cat \"$RESOLV_TMP\" > /etc_rw/dnsmasq.conf 2>/dev/null || true\n\
+               fi\n\
+               rm -f \"$RESOLV_TMP\"\n\
                killall -HUP dnsmasq 2>/dev/null || true\n\
              fi\n\
              for d in $dns; do\n\
@@ -708,11 +754,21 @@ fn write_udhcpc_hook(prefer_wifi: bool) -> Result<(), String> {
              ;;\n\
          esac\n\
          exit 0\n",
-        lease = LEASE_JSON_PATH,
+        lease = lease_path,
         pref = pref
-    );
+    )
+}
+
+fn write_udhcpc_hook(prefer_wifi: bool) -> Result<(), String> {
+    let hook_path = std::path::Path::new(UDHCPC_HOOK_PATH);
+    if let Some(parent) = hook_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let script = render_udhcpc_hook(prefer_wifi, LEASE_JSON_PATH);
     fs::write(UDHCPC_HOOK_PATH, script).map_err(|e| format!("write dhcp hook: {}", e))?;
-    let _ = Command::new("chmod").args(["+x", UDHCPC_HOOK_PATH]).status();
+    let _ = Command::new("chmod")
+        .args(["+x", UDHCPC_HOOK_PATH])
+        .status();
     Ok(())
 }
 
@@ -783,7 +839,7 @@ fn parse_scan_results(raw: &str) -> Vec<ScannedAp> {
         }
     }
     let mut list: Vec<ScannedAp> = by_ssid.into_values().collect();
-    list.sort_by(|a, b| b.rssi_dbm.cmp(&a.rssi_dbm));
+    list.sort_by_key(|a| std::cmp::Reverse(a.rssi_dbm));
     list
 }
 
@@ -856,6 +912,21 @@ mod tests {
         let conf = format_wpa_conf("My WiFi", "pass\"1234");
         assert!(conf.contains("ssid=4d792057694669"));
         assert!(conf.contains("psk=\"pass\\\"1234\""));
-        assert_eq!(derive_vxd_mac("02:00:00:00:00:10").as_deref(), Some("02:00:00:00:00:12"));
+        assert_eq!(
+            derive_vxd_mac("02:00:00:00:00:10").as_deref(),
+            Some("02:00:00:00:00:12")
+        );
+    }
+
+    #[test]
+    fn dhcp_hook_lives_on_exec_path_and_enables_forwarding_and_dns() {
+        assert!(!UDHCPC_HOOK_PATH.starts_with("/tmp/"));
+        let hook = render_udhcpc_hook(true, "/tmp/simctl_vxd_lease.json");
+        assert!(hook.starts_with("#!/bin/sh\n"));
+        assert!(hook.contains("echo 1 > /proc/sys/net/ipv4/ip_forward"));
+        assert!(hook.contains("> /etc_rw/resolv.conf"));
+        assert!(hook.contains("> /etc_rw/dnsmasq.conf"));
+        assert!(hook.contains("iptables -t nat -A POSTROUTING -o \"$interface\" -j MASQUERADE"));
+        assert!(hook.contains("\"ip\":\"%s\""));
     }
 }

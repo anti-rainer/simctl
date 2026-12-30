@@ -2,20 +2,24 @@
 
 use std::fs;
 use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 
+static IMS_OP_LOCK: Mutex<()> = Mutex::new(());
+static LAST_RESTART_ATTEMPT: Mutex<Option<Instant>> = Mutex::new(None);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct ImsConfig {
     pub mode: String, // "auto" | "volte" | "vowifi" | "off"
     pub apn: String,
     pub cid: u8,
     pub iface: String,
     pub epdg: String,
-    pub webhook: String,
 }
 
 impl Default for ImsConfig {
@@ -26,7 +30,6 @@ impl Default for ImsConfig {
             cid: 2,
             iface: "wan2".into(),
             epdg: String::new(),
-            webhook: String::new(),
         }
     }
 }
@@ -39,6 +42,9 @@ pub struct ImsStatus {
     pub rss_kb: u64,
     pub mode: String,
     pub state: String,
+    pub stage: String,
+    pub error: String,
+    pub retry: u64,
     pub msisdn: String,
     pub ipv6: String,
     pub pcscf: String,
@@ -48,12 +54,18 @@ pub struct ImsStatus {
     pub log_tail: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct RawImsStatus {
     #[serde(default)]
     mode: String,
     #[serde(default)]
     state: String,
+    #[serde(default)]
+    stage: String,
+    #[serde(default)]
+    error: String,
+    #[serde(default)]
+    retry: u64,
     #[serde(default)]
     msisdn: String,
     #[serde(default)]
@@ -66,6 +78,43 @@ struct RawImsStatus {
     ts: u64,
 }
 
+pub fn validate_config(ic: &ImsConfig) -> Result<(), String> {
+    if !matches!(ic.mode.as_str(), "auto" | "volte" | "vowifi" | "off") {
+        return Err("Invalid IMS mode (expected auto|volte|vowifi|off)".into());
+    }
+    let apn = ic.apn.trim();
+    if apn.is_empty()
+        || apn.len() > 64
+        || !apn
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        return Err("IMS APN 不合法".into());
+    }
+    if ic.cid == 0 || ic.cid > 8 {
+        return Err("IMS PDN CID 必须在 1..8".into());
+    }
+    let iface = ic.iface.trim();
+    if iface.is_empty()
+        || iface.len() > 15
+        || !iface
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        return Err("IMS 网卡名不合法".into());
+    }
+    let epdg = ic.epdg.trim();
+    if epdg.len() > 253
+        || (!epdg.is_empty()
+            && !epdg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
+    {
+        return Err("ePDG 主机名不合法".into());
+    }
+    Ok(())
+}
+
 pub fn load_config(cfg: &Config) -> ImsConfig {
     fs::read_to_string(&cfg.ims_config_path)
         .ok()
@@ -74,6 +123,7 @@ pub fn load_config(cfg: &Config) -> ImsConfig {
 }
 
 pub fn save_config(cfg: &Config, ims_cfg: &ImsConfig) -> Result<(), String> {
+    validate_config(ims_cfg)?;
     let data = serde_json::to_string_pretty(ims_cfg).map_err(|e| e.to_string())?;
     fs::write(&cfg.ims_config_path, data).map_err(|e| format!("save ims config: {}", e))
 }
@@ -100,8 +150,15 @@ pub fn read_status(cfg: &Config) -> ImsStatus {
             running,
             pid,
             rss_kb,
-            mode: if r.mode.is_empty() { ims_cfg.mode.clone() } else { r.mode },
+            mode: if r.mode.is_empty() {
+                ims_cfg.mode.clone()
+            } else {
+                r.mode
+            },
             state: if running { r.state } else { "stopped".into() },
+            stage: r.stage,
+            error: if running { r.error } else { String::new() },
+            retry: r.retry,
             msisdn: r.msisdn,
             ipv6: r.ipv6,
             pcscf: r.pcscf,
@@ -115,7 +172,18 @@ pub fn read_status(cfg: &Config) -> ImsStatus {
             pid,
             rss_kb,
             mode: ims_cfg.mode.clone(),
-            state: if running { "starting".into() } else { "stopped".into() },
+            state: if running {
+                "starting".into()
+            } else {
+                "stopped".into()
+            },
+            stage: if running {
+                "starting".into()
+            } else {
+                "stopped".into()
+            },
+            error: String::new(),
+            retry: 0,
             msisdn: String::new(),
             ipv6: String::new(),
             pcscf: String::new(),
@@ -127,13 +195,13 @@ pub fn read_status(cfg: &Config) -> ImsStatus {
     }
 }
 
-pub fn stop_daemon(cfg: &Config) {
+fn stop_daemon_inner(cfg: &Config) {
     let pids = find_ims_pids();
     for &pid in &pids {
         let _ = Command::new("kill").arg(pid.to_string()).status();
     }
     if !pids.is_empty() {
-        std::thread::sleep(std::time::Duration::from_millis(400));
+        std::thread::sleep(Duration::from_millis(400));
         for pid in find_ims_pids() {
             let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
         }
@@ -141,15 +209,17 @@ pub fn stop_daemon(cfg: &Config) {
     let _ = fs::remove_file(&cfg.ims_status_path);
 }
 
-pub fn apply_and_restart(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus, String> {
-    let mode = ims_cfg.mode.as_str();
-    if !matches!(mode, "auto" | "volte" | "vowifi" | "off") {
-        return Err("Invalid IMS mode (expected auto|volte|vowifi|off)".into());
-    }
-    save_config(cfg, ims_cfg)?;
-    stop_daemon(cfg);
+pub fn stop_daemon(cfg: &Config) {
+    let _guard = IMS_OP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    stop_daemon_inner(cfg);
+}
 
-    if mode == "off" {
+fn apply_inner(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus, String> {
+    validate_config(ims_cfg)?;
+    save_config(cfg, ims_cfg)?;
+    stop_daemon_inner(cfg);
+
+    if ims_cfg.mode == "off" {
         return Ok(read_status(cfg));
     }
 
@@ -167,13 +237,15 @@ pub fn apply_and_restart(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus,
         "--at".to_string(),
         cfg.ims_at_dev.clone(),
         "--apn".to_string(),
-        if ims_cfg.apn.is_empty() { "ims".into() } else { ims_cfg.apn.clone() },
+        ims_cfg.apn.trim().to_string(),
         "--cid".to_string(),
         ims_cfg.cid.to_string(),
         "--iface".to_string(),
-        if ims_cfg.iface.is_empty() { "wan2".into() } else { ims_cfg.iface.clone() },
+        ims_cfg.iface.trim().to_string(),
         "--log".to_string(),
         cfg.ims_sms_log_path.clone(),
+        "--call-log".to_string(),
+        cfg.call_log_path.clone(),
         "--status".to_string(),
         cfg.ims_status_path.clone(),
         "--outbox".to_string(),
@@ -183,10 +255,6 @@ pub fn apply_and_restart(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus,
     if !ims_cfg.epdg.trim().is_empty() {
         args.push("--epdg".into());
         args.push(ims_cfg.epdg.trim().into());
-    }
-    if !ims_cfg.webhook.trim().is_empty() {
-        args.push("--webhook".into());
-        args.push(ims_cfg.webhook.trim().into());
     }
 
     let log_file = fs::OpenOptions::new()
@@ -205,8 +273,41 @@ pub fn apply_and_restart(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus,
         .status()
         .map_err(|e| format!("spawn {} failed: {}", bin, e))?;
 
-    std::thread::sleep(std::time::Duration::from_millis(600));
+    std::thread::sleep(Duration::from_millis(600));
     Ok(read_status(cfg))
+}
+
+pub fn apply_and_restart(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus, String> {
+    let _guard = IMS_OP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    apply_inner(cfg, ims_cfg)
+}
+
+/// Supervisor entry: restart the IMS daemon if it died while mode is enabled.
+/// Rate-limited so a missing binary does not cause a tight spawn loop.
+pub fn ensure_running(cfg: &Config) {
+    if cfg.demo {
+        return;
+    }
+    let mut last = LAST_RESTART_ATTEMPT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(prev) = *last {
+        if prev.elapsed() < Duration::from_secs(15) {
+            return;
+        }
+    }
+    let _guard = IMS_OP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let icfg = load_config(cfg);
+    if icfg.mode == "off" {
+        return;
+    }
+    if find_ims_process().0.is_some() {
+        return;
+    }
+    *last = Some(Instant::now());
+    if let Err(e) = apply_inner(cfg, &icfg) {
+        eprintln!("[simctl] IMS supervisor restart failed: {}", e);
+    }
 }
 
 fn is_ims_cmdline(cmdline: &str) -> bool {
@@ -248,21 +349,6 @@ fn find_ims_process() -> (Option<u32>, u64) {
     (None, 0)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::is_ims_cmdline;
-
-    #[test]
-    fn match_only_ims_argv0() {
-        assert!(is_ims_cmdline("/zfota/u10s-ims\0--mode\0auto\0"));
-        assert!(is_ims_cmdline("u10s-vowifi\0--daemon\0"));
-        // Must NEVER match simctl launched with `--ims-bin /zfota/u10s-ims`!
-        assert!(!is_ims_cmdline(
-            "/zfota/simctl\0--listen\00.0.0.0:9090\0--ims-bin\0/zfota/u10s-ims\0--daemon\0"
-        ));
-    }
-}
-
 pub fn read_vm_rss_kb(pid: u32) -> u64 {
     let status = match fs::read_to_string(format!("/proc/{}/status", pid)) {
         Ok(s) => s,
@@ -276,4 +362,42 @@ pub fn read_vm_rss_kb(pid: u32) -> u64 {
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn match_only_ims_argv0() {
+        assert!(is_ims_cmdline("/zfota/u10s-ims\0--mode\0auto\0"));
+        assert!(is_ims_cmdline("u10s-vowifi\0--daemon\0"));
+        // Must NEVER match simctl launched with `--ims-bin /zfota/u10s-ims`!
+        assert!(!is_ims_cmdline(concat!(
+            "/zfota/simctl\0",
+            "--listen\0",
+            "0.0.0.0:9090\0",
+            "--ims-bin\0",
+            "/zfota/u10s-ims\0",
+            "--daemon\0"
+        )));
+    }
+
+    #[test]
+    fn ims_config_validation() {
+        let mut c = ImsConfig::default();
+        assert!(validate_config(&c).is_ok());
+        c.mode = "bogus".into();
+        assert!(validate_config(&c).is_err());
+        c.mode = "volte".into();
+        c.apn = "ims bad".into();
+        assert!(validate_config(&c).is_err());
+        c.apn = "ims".into();
+        c.cid = 0;
+        assert!(validate_config(&c).is_err());
+        c.cid = 2;
+        c.iface = "wan2".into();
+        c.epdg = "bad host".into();
+        assert!(validate_config(&c).is_err());
+    }
 }

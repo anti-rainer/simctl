@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# One-click ADB installer for SimCtl + u10s-ims on ZTE U10S (macOS / Linux)
+# One-click ADB installer for SimCtl + u10s-ims on ZTE U10S / F32 Pro (macOS / Linux)
 set -euo pipefail
 
-REPO="${SIMCTL_REPO:-atopos31/simctl}"
+REPO="${SIMCTL_REPO:-anti-rainer/simctl}"
 VERSION="${SIMCTL_VERSION:-latest}"
-PORT="${SIMCTL_PORT:-9090}"
+PORT="${SIMCTL_PORT:-8088}"
 ENABLE_AUTOSTART="${SIMCTL_AUTOSTART:-1}"
 ADB_SERIAL="${ADB_SERIAL:-}"
 

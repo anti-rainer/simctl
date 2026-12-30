@@ -1,12 +1,11 @@
-//! Unified SMS inbox & sender for ZTE U10S.
+//! SMS center for ZTE U10S / F32 Pro.
 //!
-//! - Reads incoming VoLTE/VoWiFi IMS SMS from `vowifi_sms.log`
-//! - Tracks outgoing SMS in `simctl_sent.log`
-//! - Sends SMS via either:
-//!   1. `ims`: writes a job to `/tmp/u10s-ims.outbox` consumed by the pure-C `u10s-ims` VoLTE/VoWiFi daemon
-//!   2. `modem`: encodes a 3GPP TS 23.040 SMS-SUBMIT PDU (GSM-7 or UCS-2) and transmits via `AT+CMGS`
-//! - Includes SysV IPC hot-reinit (`key=0x1009`) to revive stock `zte_mifi` SMS service after hot eSIM switches.
+//! - Reads incoming IMS SMS from `vowifi_sms.log` and outgoing SMS from `simctl_sent.log`
+//! - Groups messages into conversations, tracks unread state and soft-deletes messages
+//! - Sends via `u10s-ims` outbox (IMS) or 3GPP SMS-SUBMIT PDU over `AT+CMGS`
+//! - Includes SysV IPC hot-reinit (`key=0x1009`) to revive stock `zte_mifi` SMS service
 
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -29,6 +28,41 @@ pub struct SmsMessage {
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub otp: Option<String>,
+    #[serde(default)]
+    pub read: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmsThread {
+    pub key: String,
+    pub peer: String,
+    pub last_timestamp: String,
+    pub last_text: String,
+    pub last_direction: String,
+    pub unread: u32,
+    pub total: u32,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SmsState {
+    #[serde(default)]
+    read: Vec<String>,
+    #[serde(default)]
+    deleted: Vec<String>,
+}
+
+fn load_state(cfg: &Config) -> SmsState {
+    fs::read_to_string(&cfg.sms_state_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_state(cfg: &Config, state: &SmsState) -> Result<(), String> {
+    let data = serde_json::to_string(state).map_err(|e| e.to_string())?;
+    fs::write(&cfg.sms_state_path, data).map_err(|e| format!("save sms state: {}", e))
 }
 
 /// Extract a likely 4-8 digit verification code (OTP) from SMS text.
@@ -67,7 +101,58 @@ pub fn extract_otp(text: &str) -> Option<String> {
 pub fn clear_messages(cfg: &Config) -> Result<(), String> {
     let _ = fs::write(&cfg.ims_sms_log_path, "");
     let _ = fs::write(&cfg.sent_sms_log_path, "");
+    let _ = fs::remove_file(&cfg.sms_state_path);
     Ok(())
+}
+
+pub fn mark_read(
+    cfg: &Config,
+    ids: &[String],
+    peer: Option<&str>,
+    all: bool,
+) -> Result<(), String> {
+    let mut state = load_state(cfg);
+    let mut wanted: Vec<String> = ids.to_vec();
+    if all || peer.is_some() {
+        let all_msgs = read_raw_messages(cfg);
+        for m in all_msgs {
+            if all || peer.map(|p| p == m.peer).unwrap_or(false) {
+                wanted.push(m.id);
+            }
+        }
+    }
+    for id in wanted {
+        if !state.read.contains(&id) {
+            state.read.push(id);
+        }
+    }
+    if state.read.len() > 4000 {
+        let keep = state.read.split_off(state.read.len() - 4000);
+        state.read = keep;
+    }
+    save_state(cfg, &state)
+}
+
+pub fn delete_messages(cfg: &Config, ids: &[String], peer: Option<&str>) -> Result<(), String> {
+    let mut state = load_state(cfg);
+    let mut wanted: Vec<String> = ids.to_vec();
+    if let Some(p) = peer {
+        for m in read_raw_messages(cfg) {
+            if m.peer == p {
+                wanted.push(m.id);
+            }
+        }
+    }
+    for id in wanted {
+        if !state.deleted.contains(&id) {
+            state.deleted.push(id);
+        }
+    }
+    if state.deleted.len() > 4000 {
+        let keep = state.deleted.split_off(state.deleted.len() - 4000);
+        state.deleted = keep;
+    }
+    save_state(cfg, &state)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -83,9 +168,8 @@ fn default_channel() -> String {
     "auto".into()
 }
 
-pub fn list_messages(cfg: &Config) -> Vec<SmsMessage> {
+fn read_raw_messages(cfg: &Config) -> Vec<SmsMessage> {
     let mut msgs = Vec::new();
-
     if let Ok(content) = fs::read_to_string(&cfg.ims_sms_log_path) {
         for (idx, line) in content.lines().enumerate() {
             if let Some(m) = parse_log_line(line, idx, "in", "ims") {
@@ -93,7 +177,6 @@ pub fn list_messages(cfg: &Config) -> Vec<SmsMessage> {
             }
         }
     }
-
     if let Ok(content) = fs::read_to_string(&cfg.sent_sms_log_path) {
         for (idx, line) in content.lines().enumerate() {
             if let Some(m) = parse_log_line(line, idx, "out", "ims") {
@@ -101,9 +184,58 @@ pub fn list_messages(cfg: &Config) -> Vec<SmsMessage> {
             }
         }
     }
-
-    msgs.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
     msgs
+}
+
+pub fn list_messages(cfg: &Config) -> Vec<SmsMessage> {
+    let state = load_state(cfg);
+    let mut msgs: Vec<SmsMessage> = read_raw_messages(cfg)
+        .into_iter()
+        .filter(|m| !state.deleted.contains(&m.id))
+        .map(|mut m| {
+            m.read = state.read.contains(&m.id);
+            m
+        })
+        .collect();
+    msgs.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| b.id.cmp(&a.id)));
+    msgs
+}
+
+pub fn list_threads(cfg: &Config) -> Vec<SmsThread> {
+    let msgs = list_messages(cfg);
+    let mut by_peer: HashMap<String, SmsThread> = HashMap::new();
+    for m in msgs {
+        let peer = if m.peer.trim().is_empty() {
+            "(未知号码)".to_string()
+        } else {
+            m.peer.clone()
+        };
+        let entry = by_peer.entry(peer.clone()).or_insert_with(|| SmsThread {
+            key: peer.clone(),
+            peer: peer.clone(),
+            last_timestamp: m.timestamp.clone(),
+            last_text: m.text.clone(),
+            last_direction: m.direction.clone(),
+            unread: 0,
+            total: 0,
+        });
+        entry.total += 1;
+        if m.direction == "in" && !m.read {
+            entry.unread += 1;
+        }
+        if m.timestamp >= entry.last_timestamp {
+            entry.last_timestamp = m.timestamp.clone();
+            entry.last_text = m.text.clone();
+            entry.last_direction = m.direction.clone();
+        }
+    }
+    let mut threads: Vec<SmsThread> = by_peer.into_values().collect();
+    threads.sort_by(|a, b| {
+        b.last_timestamp
+            .cmp(&a.last_timestamp)
+            .then_with(|| a.peer.cmp(&b.peer))
+    });
+    threads
 }
 
 /// Parse lines formatted as: `[2026-12-28 13:35:18] to=+1000... from=+1000... text=...`
@@ -134,7 +266,11 @@ fn parse_log_line(line: &str, idx: usize, dir: &str, default_ch: &str) -> Option
     }
 
     let (peer, local) = if dir == "in" { (from, to) } else { (to, from) };
-    let otp = if dir == "in" { extract_otp(&text) } else { None };
+    let otp = if dir == "in" {
+        extract_otp(&text)
+    } else {
+        None
+    };
     Some(SmsMessage {
         id: format!("{}-{}", dir, idx + 1),
         direction: dir.into(),
@@ -144,6 +280,7 @@ fn parse_log_line(line: &str, idx: usize, dir: &str, default_ch: &str) -> Option
         timestamp: ts,
         text,
         otp,
+        read: false,
     })
 }
 
@@ -152,6 +289,9 @@ pub fn send_sms(cfg: &Config, at: &AtClient, req: &SendSmsRequest) -> Result<Sms
     let text = req.text.trim();
     if to.is_empty() || text.is_empty() {
         return Err("Recipient and message body are required".into());
+    }
+    if to.chars().count() > 40 || !to.chars().any(|c| c.is_ascii_digit()) {
+        return Err("Invalid destination phone number".into());
     }
 
     let ims_registered = crate::ims::read_status(cfg).state == "registered";
@@ -192,6 +332,7 @@ pub fn send_sms(cfg: &Config, at: &AtClient, req: &SendSmsRequest) -> Result<Sms
         timestamp: ts,
         text: text.into(),
         otp: None,
+        read: true,
     })
 }
 
@@ -247,7 +388,9 @@ pub fn encode_sms_submit_pdu(recipient: &str, text: &str) -> Result<(String, usi
     }
     tpdu.push(0x00); // TP-PID
 
-    let is_ascii_gsm = text.bytes().all(|b| (0x20..=0x7E).contains(&b) || b == b'\n' || b == b'\r');
+    let is_ascii_gsm = text
+        .bytes()
+        .all(|b| (0x20..=0x7E).contains(&b) || b == b'\n' || b == b'\r');
     if is_ascii_gsm && text.len() <= 160 {
         tpdu.push(0x00); // DCS: GSM 7-bit default alphabet
         tpdu.push(0xAA); // TP-VP: 4 days
@@ -319,7 +462,10 @@ pub fn trigger_u10s_sms_hot_reinit() -> Result<(), String> {
     unsafe {
         let msqid = libc::msgget(0x1009, 0);
         if msqid < 0 {
-            return Err(format!("msgget(0x1009) failed: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "msgget(0x1009) failed: {}",
+                std::io::Error::last_os_error()
+            ));
         }
         let msg = ZteMsg {
             mtype: 1,
@@ -335,7 +481,10 @@ pub fn trigger_u10s_sms_hot_reinit() -> Result<(), String> {
             libc::IPC_NOWAIT,
         );
         if rc != 0 {
-            return Err(format!("msgsnd(0x1009) failed: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "msgsnd(0x1009) failed: {}",
+                std::io::Error::last_os_error()
+            ));
         }
     }
     Ok(())
@@ -353,7 +502,7 @@ fn unix_ts() -> u64 {
         .unwrap_or(0)
 }
 
-fn now_utc_string() -> String {
+pub fn now_utc_string() -> String {
     // Lightweight civil UTC timestamp without pulling chrono (~150KB saved)
     let secs = unix_ts() as i64;
     let days = secs.div_euclid(86400);
@@ -399,5 +548,42 @@ mod tests {
         let m = parse_log_line(line, 0, "in", "ims").unwrap();
         assert_eq!(m.peer, "+10005550199");
         assert_eq!(m.text, "Test VoLTE");
+        assert!("Test VoLTE".contains("VoLTE"));
+    }
+
+    #[test]
+    fn threads_read_and_delete_state() {
+        let pid = std::process::id();
+        let cfg = Config {
+            ims_sms_log_path: format!("/tmp/simctl-test-sms-{pid}.log"),
+            sent_sms_log_path: format!("/tmp/simctl-test-sent-{pid}.log"),
+            sms_state_path: format!("/tmp/simctl-test-smsstate-{pid}.json"),
+            ..Default::default()
+        };
+        fs::write(
+            &cfg.ims_sms_log_path,
+            "[2026-12-30 10:00:00] to=+100 from=+200 text=older\n[2026-12-30 10:01:00] to=+100 from=+200 text=Your code is 654321\n[2026-12-30 10:02:00] to=+100 from=+300 text=hello\n",
+        )
+        .unwrap();
+        let msgs = list_messages(&cfg);
+        assert_eq!(msgs.len(), 3);
+        assert_eq!(msgs[0].peer, "+300");
+        assert_eq!(msgs[1].otp.as_deref(), Some("654321"));
+        let threads = list_threads(&cfg);
+        assert_eq!(threads.len(), 2);
+        assert_eq!(threads.iter().find(|t| t.peer == "+200").unwrap().unread, 2);
+
+        mark_read(&cfg, &[], Some("+200"), false).unwrap();
+        let msgs = list_messages(&cfg);
+        assert!(msgs.iter().filter(|m| m.peer == "+200").all(|m| m.read));
+        assert!(!msgs.iter().find(|m| m.peer == "+300").unwrap().read);
+
+        delete_messages(&cfg, &[], Some("+200")).unwrap();
+        assert_eq!(list_messages(&cfg).len(), 1);
+        clear_messages(&cfg).unwrap();
+        assert!(list_messages(&cfg).is_empty());
+        let _ = fs::remove_file(&cfg.ims_sms_log_path);
+        let _ = fs::remove_file(&cfg.sent_sms_log_path);
+        let _ = fs::remove_file(&cfg.sms_state_path);
     }
 }

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Ultra-lightweight Rust Axum eSIM (SGP.22), SMS, Wi-Fi & VoLTE/VoWiFi control panel for 24MB-RAM ZTE U10S"
 license = "MIT"
-repository = "https://github.com/atopos31/simctl"
+repository = "https://github.com/anti-rainer/simctl"
 
 [features]
 default = []
@@ -12,17 +12,18 @@ u10s-wrap-syscall = []
 
 [dependencies]
 # Single-threaded minimal async runtime for 24MB RAM embedded Linux
-tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "process", "macros", "signal"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "process", "macros", "signal", "sync"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 sha2 = "0.10"
 libc = "0.2"
-# Minimal pure-Rust TLS for SM-DP+ ES9+ eSIM profile downloads (zero OpenSSL/C assembly deps)
+# Minimal pure-Rust TLS for SM-DP+ ES9+ eSIM downloads and notification HTTPS
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
 rustls = { version = "0.23", default-features = false, features = ["tls12", "std"] }
 rustls-rustcrypto = "0.0.2-alpha"
+webpki-roots = "0.26"
 
 [profile.release]
 opt-level = "z"

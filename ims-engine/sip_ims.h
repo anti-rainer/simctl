@@ -11,9 +11,9 @@ typedef struct {
     const char *mode_name; /* "volte" or "vowifi" */
     const char *pani;      /* optional P-Access-Network-Info header value */
     const char *sms_log_path;
+    const char *call_log_path;
     const char *status_path;
     const char *outbox_path;
-    const char *webhook_url;
     const volatile int *stop_flag;
     int oneshot;
 } sip_cfg_t;

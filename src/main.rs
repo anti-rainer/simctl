@@ -3,16 +3,21 @@
 
 mod api;
 mod at;
+mod calls;
 mod config;
 mod demo;
 mod euicc;
+mod http_client;
 mod ims;
+mod lan;
 mod notify;
+mod proxy;
 mod sms;
 mod system;
 mod wifi;
 
 use config::{AppState, Config};
+use std::net::SocketAddr;
 use tokio::net::TcpListener;
 
 /// Workaround for ZTE U10S custom Linux 3.4.110-rt140 kernel:
@@ -20,7 +25,11 @@ use tokio::net::TcpListener;
 /// causing Rust std / getrandom loops to spin forever at 100% CPU.
 /// When linked with `-C link-arg=--wrap=syscall`, convert `0` on non-empty
 /// getrandom into `-1` + `ENOSYS` so callers fall back cleanly to `/dev/urandom`.
-#[cfg(all(target_os = "linux", target_arch = "arm", feature = "u10s-wrap-syscall"))]
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "arm",
+    feature = "u10s-wrap-syscall"
+))]
 mod u10s_syscall_fix {
     extern "C" {
         fn __real_syscall(
@@ -86,12 +95,13 @@ fn parse_args() -> (Config, bool) {
                 println!(
                     "simctl v{}\n\
                      Usage: simctl [options]\n\
-                       --listen <addr:port>   Bind address (default: 0.0.0.0:9090)\n\
+                       --listen <addr:port>   Bind address (default: 0.0.0.0:8088, LAN only)\n\
                        --at <dev>             AT rpmsg/serial device for simctl (default: /dev/rpm2)\n\
                        --ims-at <dev>         AT device for u10s-ims engine (default: /dev/rpm1)\n\
                        --ims-bin <path>       Path to u10s-ims binary (default: /zfota/u10s-ims)\n\
                        --daemon               Fork to background (POSIX)\n\
-                       --demo                 Run with interactive mock hardware state\n",
+                       --demo                 Run with interactive mock hardware state\n\
+                       --state-dir <dir>      Override writable state directory (default: /mnt/userdata)\n",
                     env!("CARGO_PKG_VERSION")
                 );
                 std::process::exit(0);
@@ -118,11 +128,36 @@ fn parse_args() -> (Config, bool) {
             "--demo" => {
                 cfg.demo = true;
             }
+            "--state-dir" if i + 1 < args.len() => {
+                i += 1;
+                apply_state_dir(&mut cfg, &args[i]);
+            }
             _ => {}
         }
         i += 1;
     }
+    if cfg.demo {
+        // Keep local demo self-contained: never touch device paths on the host.
+        apply_state_dir(&mut cfg, "/tmp/simctl-demo");
+    }
     (cfg, daemon)
+}
+
+fn apply_state_dir(cfg: &mut Config, base: &str) {
+    let base = base.trim_end_matches('/');
+    cfg.ims_status_path = format!("{base}/vowifi_status.json");
+    cfg.ims_log_path = format!("{base}/u10s-ims.log");
+    cfg.ims_sms_log_path = format!("{base}/vowifi_sms.log");
+    cfg.ims_outbox_path = format!("{base}/u10s-ims.outbox");
+    cfg.ims_config_path = format!("{base}/simctl_ims.json");
+    cfg.call_log_path = format!("{base}/simctl_calls.log");
+    cfg.calls_state_path = format!("{base}/simctl_calls_state.json");
+    cfg.notify_config_path = format!("{base}/simctl_notify.json");
+    cfg.proxy_config_path = format!("{base}/simctl_proxy.json");
+    cfg.sms_state_path = format!("{base}/simctl_sms_state.json");
+    cfg.repeater_config_path = format!("{base}/simctl_repeater.json");
+    cfg.sent_sms_log_path = format!("{base}/simctl_sent.log");
+    let _ = std::fs::create_dir_all(base);
 }
 
 #[cfg(unix)]
@@ -169,19 +204,55 @@ async fn run_server(cfg: Config) {
     let at_dev = cfg.at_dev.clone();
 
     let state = AppState::new(cfg);
-    notify::spawn_sms_watcher(state.cfg.clone());
+    notify::spawn_runtime(state.cfg.clone());
     if !demo {
+        proxy::reconcile_local(&state.local_proxy, &proxy::load_config(&state.cfg)).await;
         let cfg_rep = state.cfg.clone();
         tokio::spawn(async move {
             let rcfg = wifi::load_repeater_config(&cfg_rep);
-            if rcfg.enabled && !rcfg.ssid.trim().is_empty() {
-                tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-                let _ = tokio::task::spawn_blocking(move || {
-                    if let Err(e) = wifi::connect_repeater(&cfg_rep, &rcfg) {
-                        eprintln!("[simctl repeater] auto-connect failed: {}", e);
+            if !rcfg.enabled || rcfg.ssid.trim().is_empty() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+            for attempt in 1..=6 {
+                if wifi::get_repeater_status(&cfg_rep).connected {
+                    return;
+                }
+                let cfg_try = cfg_rep.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    let current = wifi::load_repeater_config(&cfg_try);
+                    if !current.enabled || current.ssid.trim().is_empty() {
+                        return Ok(wifi::get_repeater_status(&cfg_try));
                     }
+                    wifi::connect_repeater(&cfg_try, &current)
                 })
                 .await;
+                match result {
+                    Ok(Ok(st)) if st.connected => {
+                        eprintln!("[simctl repeater] auto-connect succeeded: {}", st.ip);
+                        return;
+                    }
+                    Ok(Ok(_)) => eprintln!(
+                        "[simctl repeater] auto-connect attempt {} not connected yet",
+                        attempt
+                    ),
+                    Ok(Err(e)) => eprintln!(
+                        "[simctl repeater] auto-connect attempt {} failed: {}",
+                        attempt, e
+                    ),
+                    Err(e) => eprintln!("[simctl repeater] auto-connect task error: {}", e),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+            }
+        });
+
+        // IMS supervisor: bring the daemon back if it exits while its mode is enabled.
+        let cfg_ims = state.cfg.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                let cfg_try = cfg_ims.clone();
+                let _ = tokio::task::spawn_blocking(move || ims::ensure_running(&cfg_try)).await;
             }
         });
     }
@@ -192,16 +263,19 @@ async fn run_server(cfg: Config) {
         .unwrap_or_else(|e| panic!("Failed to bind {}: {}", listen, e));
 
     eprintln!(
-        "[simctl] listening on http://{} (mode={}, at={})",
+        "[simctl] listening on http://{} (mode={}, at={}, LAN only)",
         listen,
         if demo { "demo" } else { "u10s" },
         at_dev
     );
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .expect("server error");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .expect("server error");
 }
 
 async fn shutdown_signal() {

@@ -1,11 +1,12 @@
 //! Fully interactive synthetic Demo state for local macOS/Linux preview (`--demo`).
 //! Contains ZERO real SIM/device identifiers.
 
+use crate::calls::CallRecord;
 use crate::euicc::es10::{EuiccChipInfo, NotificationInfo, ProfileInfo};
 use crate::euicc::{parse_activation_code, DownloadOutcome, DownloadRequest};
 use crate::ims::{ImsConfig, ImsStatus};
 use crate::notify::NotifyConfig;
-use crate::sms::{extract_otp, SendSmsRequest, SmsMessage};
+use crate::sms::{extract_otp, SendSmsRequest, SmsMessage, SmsThread};
 use crate::system::{
     plmn_display_name, BatteryInfo, CellularInfo, MemoryInfo, OperatorEntry, SystemInfo,
     TrafficInfo,
@@ -17,6 +18,7 @@ pub struct DemoState {
     pub profiles: Vec<ProfileInfo>,
     pub notifications: Vec<NotificationInfo>,
     pub messages: Vec<SmsMessage>,
+    pub calls: Vec<CallRecord>,
     pub wifi: WifiStatus,
     pub repeater: RepeaterStatus,
     pub ims: ImsStatus,
@@ -92,6 +94,7 @@ impl DemoState {
                     timestamp: "2026-12-28 13:35:18".into(),
                     text: "Your verification code is 482910. Valid for 5 minutes.".into(),
                     otp: Some("482910".into()),
+                    read: false,
                 },
                 SmsMessage {
                     id: "in-2".into(),
@@ -102,6 +105,27 @@ impl DemoState {
                     timestamp: "2026-12-28 11:20:05".into(),
                     text: "Test VoLTE — pure user-space Gm ESP on wan2 works!".into(),
                     otp: None,
+                    read: false,
+                },
+            ],
+            calls: vec![
+                CallRecord {
+                    id: "call-1".into(),
+                    direction: "in".into(),
+                    state: "missed".into(),
+                    peer: "+10005550199".into(),
+                    channel: "ims".into(),
+                    timestamp: "2026-12-28 13:30:00".into(),
+                    duration_sec: 0,
+                },
+                CallRecord {
+                    id: "call-2".into(),
+                    direction: "in".into(),
+                    state: "rejected".into(),
+                    peer: "+8613800000000".into(),
+                    channel: "ims".into(),
+                    timestamp: "2026-12-28 12:05:11".into(),
+                    duration_sec: 0,
                 },
             ],
             wifi: WifiStatus {
@@ -153,6 +177,9 @@ impl DemoState {
                 rss_kb: 188,
                 mode: "volte".into(),
                 state: "registered".into(),
+                stage: "registered".into(),
+                error: String::new(),
+                retry: 0,
                 msisdn: "+10005550100".into(),
                 ipv6: "2001:db8:ims::100".into(),
                 pcscf: "2001:db8:pcscf::2".into(),
@@ -241,7 +268,11 @@ impl DemoState {
     pub fn scan_operators(&self) -> Vec<OperatorEntry> {
         vec![
             OperatorEntry {
-                status: if self.plmn == "46011" { "current".into() } else { "available".into() },
+                status: if self.plmn == "46011" {
+                    "current".into()
+                } else {
+                    "available".into()
+                },
                 long_name: "CHN-CT".into(),
                 short_name: "CT".into(),
                 display_name: plmn_display_name("46011", "CHN-CT"),
@@ -250,7 +281,11 @@ impl DemoState {
                 act_name: "4G LTE".into(),
             },
             OperatorEntry {
-                status: if self.plmn == "46001" { "current".into() } else { "available".into() },
+                status: if self.plmn == "46001" {
+                    "current".into()
+                } else {
+                    "available".into()
+                },
                 long_name: "CHN-UNICOM".into(),
                 short_name: "UNICOM".into(),
                 display_name: plmn_display_name("46001", "CHN-UNICOM"),
@@ -259,7 +294,11 @@ impl DemoState {
                 act_name: "4G LTE".into(),
             },
             OperatorEntry {
-                status: if self.plmn == "46000" { "current".into() } else { "available".into() },
+                status: if self.plmn == "46000" {
+                    "current".into()
+                } else {
+                    "available".into()
+                },
                 long_name: "CHINA MOBILE".into(),
                 short_name: "CMCC".into(),
                 display_name: plmn_display_name("46000", "CHINA MOBILE"),
@@ -275,7 +314,11 @@ impl DemoState {
             return Err("Profile not found".into());
         }
         for p in &mut self.profiles {
-            p.state = if p.iccid == iccid { "enabled".into() } else { "disabled".into() };
+            p.state = if p.iccid == iccid {
+                "enabled".into()
+            } else {
+                "disabled".into()
+            };
         }
         Ok(())
     }
@@ -342,15 +385,66 @@ impl DemoState {
         let msg = SmsMessage {
             id: format!("out-{}", self.messages.len() + 1),
             direction: "out".into(),
-            channel: if req.channel == "modem" { "modem".into() } else { "ims".into() },
+            channel: if req.channel == "modem" {
+                "modem".into()
+            } else {
+                "ims".into()
+            },
             peer: req.to.trim().into(),
             local: self.ims.msisdn.clone(),
             timestamp: "2026-12-28 22:15:00".into(),
             text: req.text.trim().into(),
             otp: extract_otp(req.text.trim()),
+            read: true,
         };
         self.messages.insert(0, msg.clone());
         Ok(msg)
+    }
+
+    pub fn threads(&self) -> Vec<SmsThread> {
+        let mut map: std::collections::HashMap<String, SmsThread> =
+            std::collections::HashMap::new();
+        for m in &self.messages {
+            let peer = if m.peer.trim().is_empty() {
+                "(未知号码)".to_string()
+            } else {
+                m.peer.clone()
+            };
+            let e = map.entry(peer.clone()).or_insert_with(|| SmsThread {
+                key: peer.clone(),
+                peer: peer.clone(),
+                last_timestamp: m.timestamp.clone(),
+                last_text: m.text.clone(),
+                last_direction: m.direction.clone(),
+                unread: 0,
+                total: 0,
+            });
+            e.total += 1;
+            if m.direction == "in" && !m.read {
+                e.unread += 1;
+            }
+            if m.timestamp >= e.last_timestamp {
+                e.last_timestamp = m.timestamp.clone();
+                e.last_text = m.text.clone();
+                e.last_direction = m.direction.clone();
+            }
+        }
+        let mut out: Vec<SmsThread> = map.into_values().collect();
+        out.sort_by(|a, b| b.last_timestamp.cmp(&a.last_timestamp));
+        out
+    }
+
+    pub fn mark_read(&mut self, ids: &[String], peer: Option<&str>, all: bool) {
+        for m in &mut self.messages {
+            if all || ids.contains(&m.id) || peer.map(|p| p == m.peer).unwrap_or(false) {
+                m.read = true;
+            }
+        }
+    }
+
+    pub fn delete_messages(&mut self, ids: &[String], peer: Option<&str>) {
+        self.messages
+            .retain(|m| !(ids.contains(&m.id) || peer.map(|p| p == m.peer).unwrap_or(false)));
     }
 
     pub fn scan_repeater(&self) -> Vec<ScannedAp> {

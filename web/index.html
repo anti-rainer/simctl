@@ -188,8 +188,12 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
       <button data-page="ims" onclick="go('ims',this)"><span class="ic">📞</span>VoLTE / VoWiFi</button>
       <button data-page="wifi" onclick="go('wifi',this)"><span class="ic">📶</span>Wi-Fi 热点与中继<span class="cnt" id="navCliCnt">0</span></button>
       <div class="nav-sec">消息与系统</div>
-      <button data-page="sms" onclick="go('sms',this)"><span class="ic">💬</span>短信收发<span class="cnt" id="navSmsCnt">0</span></button>
-      <button data-page="sys" onclick="go('sys',this)"><span class="ic">🔔</span>通知转发与工具</button>
+      <button data-page="sms" onclick="go('sms',this)"><span class="ic">💬</span>短信中心<span class="cnt" id="navSmsCnt">0</span></button>
+      <button data-page="calls" onclick="go('calls',this)"><span class="ic">📞</span>通话中心<span class="cnt" id="navCallCnt">0</span></button>
+      <button data-page="proxy" onclick="go('proxy',this)"><span class="ic">🌐</span>代理中心</button>
+      <button data-page="notify" onclick="go('notify',this)"><span class="ic">🔔</span>通知中心</button>
+      <div class="nav-sec">系统</div>
+      <button data-page="sys" onclick="go('sys',this)"><span class="ic">🛠️</span>系统工具 & AT</button>
     </div>
     <div class="side-foot">
       <span id="footUp">运行 --h</span>
@@ -385,45 +389,55 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
         </div>
       </section>
 
-      <!-- PAGE 4: SMS -->
+      <!-- PAGE 4: SMS CENTER -->
       <section id="p-sms" class="page">
         <div class="g-split">
           <div class="card">
-            <div class="card-h"><h2>✉️ 发送短信</h2></div>
-            <div style="margin-bottom:8px">
-              <label class="lbl">收件人号码</label>
-              <input id="smsTo" placeholder="+447xxxxxxxxx 或 10001">
-            </div>
-            <div style="margin-bottom:8px">
-              <label class="lbl">发送通道</label>
-              <select id="smsCh">
-                <option value="auto">自动（优先 VoLTE / VoWiFi IMS）</option>
-                <option value="ims">仅 IMS（VoLTE / VoWiFi）</option>
-                <option value="modem">仅基带 AT（CS/LTE PDU）</option>
-              </select>
-            </div>
-            <div style="margin-bottom:10px">
-              <label class="lbl">内容（自动 GSM-7 / 中文 UCS-2）</label>
-              <textarea id="smsBody" rows="4" placeholder="输入短信内容..."></textarea>
-            </div>
-            <div class="actions">
-              <button class="btn primary" id="btnSendSms" onclick="sendSms()">发送短信</button>
-              <button class="btn" onclick="reinitSms()">热恢复原厂短信</button>
-            </div>
-          </div>
-
-          <div class="card">
             <div class="card-h">
-              <h2>💬 短信收发记录 (<span id="smsCount">0</span>)</h2>
+              <h2>💬 会话 (<span id="smsThreadCount">0</span>)</h2>
               <div class="actions">
-                <select id="smsFilter" style="width:auto;padding:5px 8px" onchange="renderSms()">
-                  <option value="all">全部</option><option value="in">仅收件</option><option value="out">仅发件</option>
-                </select>
                 <button class="btn" onclick="loadSms()">刷新</button>
                 <button class="btn danger" onclick="clearSms()">清空</button>
               </div>
             </div>
-            <div id="smsList"><div class="kpi-sub">暂无短信</div></div>
+            <input id="smsSearch" placeholder="搜索号码或内容" oninput="renderSmsThreads()">
+            <div id="smsThreads" style="margin-top:8px"><div class="kpi-sub">暂无会话</div></div>
+          </div>
+
+          <div>
+            <div class="card">
+              <div class="card-h">
+                <h2 id="smsConvTitle">选择会话</h2>
+                <div class="actions">
+                  <button class="btn" onclick="markSmsRead()">标记已读</button>
+                  <button class="btn danger" onclick="deleteSmsThread()">删除会话</button>
+                </div>
+              </div>
+              <div id="smsMessages"><div class="kpi-sub">选择左侧会话查看短信</div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-h"><h2>✉️ 发送短信</h2></div>
+              <div class="frow">
+                <div><label class="lbl">收件人号码</label><input id="smsTo" placeholder="+447xxxxxxxxx 或 10001"></div>
+                <div>
+                  <label class="lbl">发送通道</label>
+                  <select id="smsCh">
+                    <option value="auto">自动（优先 IMS）</option>
+                    <option value="ims">仅 IMS（VoLTE / VoWiFi）</option>
+                    <option value="modem">仅基带 AT（CS/LTE PDU）</option>
+                  </select>
+                </div>
+              </div>
+              <div style="margin-bottom:8px">
+                <label class="lbl">内容（自动 GSM-7 / 中文 UCS-2）</label>
+                <textarea id="smsBody" rows="3" placeholder="输入短信内容..."></textarea>
+              </div>
+              <div class="actions">
+                <button class="btn primary" id="btnSendSms" onclick="sendSms()">发送短信</button>
+                <button class="btn" onclick="reinitSms()">热恢复原厂短信</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -435,6 +449,8 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
             <div class="kpi-lbl"><span>运行模式 / 状态</span><span class="badge blue" id="imsPidVal">PID --</span></div>
             <div class="kpi-val" id="imsModeVal">--</div>
             <div class="kpi-sub" id="imsRssVal">引擎内存 -- KB</div>
+            <div class="kpi-sub" id="imsStageVal">阶段 --</div>
+            <div class="kpi-sub" id="imsErrorVal" style="color:var(--red)"></div>
           </div>
           <div class="card">
             <div class="kpi-lbl"><span>IMS 本机号码</span><span class="badge green">SMSoIP</span></div>
@@ -468,7 +484,6 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
           </div>
           <div class="frow">
             <div><label class="lbl">自定义 ePDG（留空按 SIM 自动推导）</label><input id="imsEpdg" placeholder="epdg.epc.mncXXX.mccXXX.pub.3gppnetwork.org"></div>
-            <div><label class="lbl">引擎级 HTTP Webhook（可选）</label><input id="imsWebhook" placeholder="推荐在「通知转发」里配置 HTTPS 多渠道"></div>
           </div>
           <button class="btn primary" onclick="saveIms()">应用配置并重启 IMS</button>
         </div>
@@ -536,53 +551,88 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
         </div>
       </section>
 
-      <!-- PAGE 7: NOTIFICATIONS & SYSTEM TOOLS -->
-      <section id="p-sys" class="page">
-        <div class="g2">
-          <div class="card">
-            <div class="card-h"><h2>🔔 短信多渠道转发（纯 Rust HTTPS）</h2></div>
-            <div class="frow">
-              <div>
-                <label class="lbl">转发渠道</label>
-                <select id="nfCh" onchange="syncNotifyHints()">
-                  <option value="feishu">飞书机器人 (Feishu/Lark)</option>
-                  <option value="bark">Bark (iOS 推送)</option>
-                  <option value="telegram">Telegram Bot</option>
-                  <option value="wecom">企业微信机器人</option>
-                  <option value="dingtalk">钉钉机器人</option>
-                  <option value="pushplus">PushPlus</option>
-                  <option value="webhook">自定义 JSON Webhook</option>
-                </select>
-              </div>
-              <div><label class="lbl">标题前缀</label><input id="nfPrefix" value="[U10S SMS]"></div>
-            </div>
-            <div style="margin-bottom:8px"><label class="lbl" id="nfUrlLbl">Webhook / API 地址</label><input id="nfUrl" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."></div>
-            <div class="frow">
-              <div><label class="lbl">Token / Bot Token（TG / PushPlus）</label><input id="nfToken" placeholder="选填"></div>
-              <div><label class="lbl">Chat ID / Bark 分组</label><input id="nfTarget" placeholder="选填"></div>
-            </div>
-            <div class="chk-grid"><label class="chk"><input type="checkbox" id="nfEnabled"> 启用自动转发新短信</label></div>
+      <!-- CALL CENTER -->
+      <section id="p-calls" class="page">
+        <div class="card">
+          <div class="card-h">
+            <h2>📞 来电记录 (<span id="callCount">0</span>)</h2>
             <div class="actions">
-              <button class="btn primary" onclick="saveNotify()">保存转发配置</button>
-              <button class="btn ok" onclick="testNotify()">📤 发送测试通知</button>
+              <button class="btn" onclick="loadCalls()">刷新</button>
+              <button class="btn danger" onclick="clearCalls()">清空</button>
             </div>
           </div>
+          <div id="callList"><div class="kpi-sub">暂无通话记录</div></div>
+        </div>
+      </section>
 
-          <div class="card">
-            <div class="card-h"><h2>🛠️ AT 调试控制台 & 设备操作</h2><button class="btn danger" onclick="rebootDev()">⚡ 重启设备</button></div>
-            <div class="actions" style="margin-bottom:8px">
-              <button class="btn" onclick="runAt('AT+COPS?')">AT+COPS?</button>
-              <button class="btn" onclick="runAt('AT+CESQ')">AT+CESQ</button>
-              <button class="btn" onclick="runAt('AT+ZLTEBAND?')">AT+ZLTEBAND?</button>
-              <button class="btn" onclick="runAt('AT+CGDCONT?')">AT+CGDCONT?</button>
-              <button class="btn" onclick="runAt('AT+CIMI')">AT+CIMI</button>
+      <!-- PROXY CENTER -->
+      <section id="p-proxy" class="page">
+        <div class="card">
+          <div class="card-h">
+            <h2>🌐 上游代理</h2>
+            <div class="actions">
+              <button class="btn" onclick="addProxyRow()">添加代理</button>
+              <button class="btn primary" onclick="saveProxy()">保存并应用</button>
             </div>
-            <div style="display:flex;gap:8px;margin-bottom:8px;min-width:0">
-              <input id="atInput" class="mono" style="flex:1;min-width:0" placeholder="输入 AT 指令，例如 AT+CEREG?" onkeydown="if(event.key==='Enter')runAt()">
-              <button class="btn primary" style="flex-shrink:0" onclick="runAt()">发送</button>
-            </div>
-            <pre class="term" id="atOut">就绪（经由 /dev/rpm2 互斥通道发送，不干扰 VoLTE）</pre>
           </div>
+          <div id="proxyList"><div class="kpi-sub">暂无上游代理</div></div>
+          <div class="frow" style="margin-top:10px">
+            <div><label class="lbl">通知默认代理</label><select id="proxyDefault"></select></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>LAN 本地出站代理（HTTP CONNECT + SOCKS5）</h2><span class="badge" id="localProxyBadge">--</span></div>
+          <div class="frow">
+            <div><label class="lbl">监听地址</label><input id="lpAddr" value="0.0.0.0"></div>
+            <div><label class="lbl">端口</label><input id="lpPort" type="number" value="1080"></div>
+          </div>
+          <div class="chk-grid">
+            <label class="chk"><input type="checkbox" id="lpEnabled"> 启用本地代理</label>
+            <label class="chk"><input type="checkbox" id="lpAuth"> 启用认证</label>
+          </div>
+          <div class="frow">
+            <div><label class="lbl">用户名</label><input id="lpUser"></div>
+            <div><label class="lbl">密码</label><input id="lpPass" type="password"></div>
+          </div>
+          <div class="kpi-sub" id="localProxyStatus">--</div>
+        </div>
+      </section>
+
+      <!-- NOTIFICATION CENTER -->
+      <section id="p-notify" class="page">
+        <div class="card">
+          <div class="card-h">
+            <h2>🔔 通知渠道</h2>
+            <div class="actions">
+              <button class="btn" onclick="addNotifyChannel()">添加渠道</button>
+              <button class="btn primary" onclick="saveNotify()">保存</button>
+              <button class="btn" onclick="loadNotify()">刷新</button>
+            </div>
+          </div>
+          <div id="notifyList"><div class="kpi-sub">暂无通知渠道</div></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>最近投递</h2></div>
+          <div id="notifyRecent"><div class="kpi-sub">暂无投递记录</div></div>
+        </div>
+      </section>
+
+      <!-- SYSTEM TOOLS -->
+      <section id="p-sys" class="page">
+        <div class="card">
+          <div class="card-h"><h2>🛠️ AT 调试控制台 & 设备操作</h2><button class="btn danger" onclick="rebootDev()">⚡ 重启设备</button></div>
+          <div class="actions" style="margin-bottom:8px">
+            <button class="btn" onclick="runAt('AT+COPS?')">AT+COPS?</button>
+            <button class="btn" onclick="runAt('AT+CESQ')">AT+CESQ</button>
+            <button class="btn" onclick="runAt('AT+ZLTEBAND?')">AT+ZLTEBAND?</button>
+            <button class="btn" onclick="runAt('AT+CGDCONT?')">AT+CGDCONT?</button>
+            <button class="btn" onclick="runAt('AT+CIMI')">AT+CIMI</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:8px;min-width:0">
+            <input id="atInput" class="mono" style="flex:1;min-width:0" placeholder="输入 AT 指令，例如 AT+CEREG?" onkeydown="if(event.key==='Enter')runAt()">
+            <button class="btn primary" style="flex-shrink:0" onclick="runAt()">发送</button>
+          </div>
+          <pre class="term" id="atOut">就绪（经由 /dev/rpm2 互斥通道发送，不干扰 VoLTE）</pre>
         </div>
       </section>
     </div>
@@ -595,10 +645,11 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const BANDS = [1,3,5,8,34,38,39,40,41];
-const TITLES = {dash:'仪表盘',esim:'eSIM 管理',cell:'蜂窝与运营商',ims:'VoLTE / VoWiFi',wifi:'Wi-Fi 热点与中继',sms:'短信收发',sys:'通知转发与工具'};
+const TITLES = {dash:'仪表盘',esim:'eSIM 管理',cell:'蜂窝与运营商',ims:'VoLTE / VoWiFi',wifi:'Wi-Fi 热点与中继',sms:'短信中心',calls:'通话中心',proxy:'代理中心',notify:'通知中心',sys:'系统工具 & AT'};
 
 let curPage = 'dash', masked = localStorage.getItem('simctl_mask')==='1';
 let lastOv = null, lastMsgs = [], lastWifi = null;
+let smsThreads = [], smsPeer = '', callsList = [], proxyCfg = null, notifyCfg = {channels:[]}, notifyStatus = null, notifyProxies = [];
 
 if(localStorage.getItem('simctl_theme')==='light'){ document.documentElement.classList.add('light'); $('btnTheme').textContent='☀️'; }
 if(masked) $('btnMask').classList.add('on');
@@ -649,7 +700,8 @@ function toggleMask(){
   if(lastOv) renderOverview(lastOv);
   if(curPage==='esim') loadEsim();
   if(curPage==='wifi') loadWifi();
-  if(curPage==='sms') renderSms();
+  if(curPage==='sms') renderSmsMessages();
+  if(curPage==='calls') loadCalls();
   if(curPage==='ims') loadIms();
 }
 function go(page, btn){
@@ -668,9 +720,11 @@ function refreshCurrent(){
   loadOverview();
   if(curPage==='esim') loadEsim();
   if(curPage==='sms') loadSms();
+  if(curPage==='calls') loadCalls();
+  if(curPage==='proxy') loadProxy();
+  if(curPage==='notify') loadNotify();
   if(curPage==='ims') loadIms();
   if(curPage==='wifi') loadWifi();
-  if(curPage==='sys') loadNotify();
 }
 
 function renderOverview(d){
@@ -682,7 +736,8 @@ function renderOverview(d){
   $('sideModel').textContent = (sys.model||'ZTE U10S').split(' ')[0] + ' · ' + ((mem.totalKb||24196)/1024).toFixed(0) + 'MB';
   $('footUp').textContent = `运行 ${Math.floor((sys.uptimeSec||0)/3600)}h`;
   $('footRss').textContent = `RSS ${mem.selfRssKb||0}KB`;
-  $('navSmsCnt').textContent = d.smsCount ?? 0;
+  $('navSmsCnt').textContent = d.unreadSms ?? d.smsCount ?? 0;
+  $('navCallCnt').textContent = d.missedCalls ?? d.callCount ?? 0;
   $('navCliCnt').textContent = (wf.clients||[]).filter(c=>c.active).length;
 
   $('topOpDot').className = 'dot ' + (cell.plmn ? 'ok' : 'err');
@@ -964,19 +1019,53 @@ async function processAllNotifs(){
 }
 
 async function loadSms(){
-  try{ const d = await api('/api/sms'); lastMsgs = d.messages || []; renderSms(); }
-  catch(e){ toast(e.message, true); }
+  try{
+    const [m, t] = await Promise.all([api('/api/sms'), api('/api/sms/threads')]);
+    lastMsgs = m.messages || [];
+    smsThreads = t.threads || [];
+    if(smsPeer && !smsThreads.some(x => x.peer === smsPeer)) smsPeer = '';
+    if(!smsPeer && smsThreads.length) smsPeer = smsThreads[0].peer;
+    renderSmsThreads();
+    renderSmsMessages();
+    $('navSmsCnt').textContent = lastMsgs.filter(x => x.direction==='in' && !x.read).length;
+  }catch(e){ toast(e.message, true); }
 }
-function renderSms(){
-  const f = $('smsFilter').value;
-  const list = f==='all' ? lastMsgs : lastMsgs.filter(m => m.direction===f);
-  $('smsCount').textContent = list.length;
-  $('navSmsCnt').textContent = lastMsgs.length;
-  $('smsList').innerHTML = list.length ? list.map(m => `
+function renderSmsThreads(){
+  const q = ($('smsSearch')?.value || '').trim().toLowerCase();
+  const list = !q ? smsThreads : smsThreads.filter(t =>
+    (t.peer||'').toLowerCase().includes(q) || (t.lastText||'').toLowerCase().includes(q));
+  $('smsThreadCount').textContent = list.length;
+  $('smsThreads').innerHTML = list.length ? list.map(t => `
+    <div class="item ${t.peer===smsPeer?'enabled':''}" style="cursor:pointer" data-peer="${esc(t.peer)}" onclick="selectSmsPeer(this.dataset.peer)">
+      <div class="item-h">
+        <div><strong class="mono">${esc(maskStr(t.peer,4))}</strong> ${t.unread ? `<span class="badge amber">${t.unread} 未读</span>` : ''}</div>
+        <span class="kpi-sub">${esc(t.lastTimestamp)}</span>
+      </div>
+      <div class="kpi-sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t.lastDirection==='out'?'我: ':''}${esc(t.lastText)}</div>
+    </div>`).join('') : '<div class="kpi-sub">暂无会话</div>';
+}
+function selectSmsPeer(peer){
+  smsPeer = peer || '';
+  $('smsTo').value = smsPeer;
+  renderSmsThreads();
+  renderSmsMessages();
+}
+function renderSmsMessages(){
+  const msgs = smsPeer ? lastMsgs.filter(m => m.peer === smsPeer) : lastMsgs;
+  $('smsConvTitle').textContent = smsPeer ? `${maskStr(smsPeer,4)} (${msgs.length})` : '全部短信';
+  $('smsMessages').innerHTML = msgs.length ? msgs.slice().reverse().map(m => `
     <div class="item">
       <div class="item-h">
-        <div><span class="badge ${m.direction==='in'?'green':'blue'}">${m.direction==='in'?'收':'发'}</span> <span class="badge">${esc((m.channel||'ims').toUpperCase())}</span> <strong class="mono">${esc(maskStr(m.peer,4))}</strong></div>
-        <span class="kpi-sub">${esc(m.timestamp)}</span>
+        <div>
+          <span class="badge ${m.direction==='in'?'green':'blue'}">${m.direction==='in'?'收':'发'}</span>
+          <span class="badge">${esc((m.channel||'ims').toUpperCase())}</span>
+          ${m.direction==='in' && !m.read ? '<span class="badge amber">未读</span>' : ''}
+          <strong class="mono">${esc(maskStr(m.peer,4))}</strong>
+        </div>
+        <div class="actions">
+          <span class="kpi-sub">${esc(m.timestamp)}</span>
+          <button class="btn danger" style="padding:2px 7px" data-id="${esc(m.id)}" onclick="deleteSmsMsg(this.dataset.id)">删除</button>
+        </div>
       </div>
       <div style="white-space:pre-wrap;word-break:break-word;margin-top:4px">${esc(m.text)}</div>
       ${m.otp ? `<div class="otp-chip" onclick="copyTxt('${esc(m.otp)}')">📋 一键复制验证码: ${esc(m.otp)}</div>` : ''}
@@ -987,13 +1076,39 @@ async function sendSms(){
   const to = $('smsTo').value.trim(), text = $('smsBody').value.trim(), channel = $('smsCh').value;
   if(!to || !text) return toast('请填写号码与内容', true);
   const btn = $('btnSendSms'); btn.disabled = true;
-  try{ const r = await api('/api/sms/send', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to,text,channel})}); toast(`已通过 ${r.message.channel.toUpperCase()} 提交发送`); $('smsBody').value=''; loadSms(); }
+  try{
+    const r = await api('/api/sms/send', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to,text,channel})});
+    toast(`已通过 ${r.message.channel.toUpperCase()} 提交发送`);
+    $('smsBody').value='';
+    smsPeer = to;
+    loadSms();
+  }
   catch(e){ toast('发送失败: '+e.message, true); }
   finally{ btn.disabled = false; }
 }
+async function markSmsRead(silent){
+  if(!smsPeer && !lastMsgs.length) return;
+  const body = smsPeer ? {peer:smsPeer} : {all:true};
+  try{
+    await api('/api/sms/read', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!silent) toast('已标记已读');
+    await loadSms();
+  }catch(e){ if(!silent) toast(e.message, true); }
+}
+async function deleteSmsMsg(id){
+  if(!id || !confirm('确认删除这条短信？')) return;
+  try{ await api('/api/sms/delete', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[id]})}); toast('已删除'); loadSms(); }
+  catch(e){ toast(e.message, true); }
+}
+async function deleteSmsThread(){
+  if(!smsPeer) return toast('请先选择会话', true);
+  if(!confirm('确认删除该会话的全部短信？')) return;
+  try{ await api('/api/sms/delete', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({peer:smsPeer})}); toast('会话已删除'); smsPeer=''; loadSms(); }
+  catch(e){ toast(e.message, true); }
+}
 async function clearSms(){
   if(!confirm('确认清空本地短信日志？')) return;
-  try{ await api('/api/sms', {method:'DELETE'}); toast('短信记录已清空'); loadSms(); } catch(e){ toast(e.message, true); }
+  try{ await api('/api/sms', {method:'DELETE'}); toast('短信记录已清空'); smsPeer=''; loadSms(); } catch(e){ toast(e.message, true); }
 }
 async function reinitSms(){
   try{ const r = await api('/api/sms/reinit', {method:'POST'}); toast(r.message||'已热恢复'); } catch(e){ toast(e.message, true); }
@@ -1005,18 +1120,20 @@ async function loadIms(){
     $('imsModeVal').textContent = `${(ims.mode||'--').toUpperCase()} · ${ims.state||'stopped'}`;
     $('imsPidVal').textContent = `PID ${ims.pid||'--'}`;
     $('imsRssVal').textContent = `引擎常驻内存 ${ims.rssKb||0} KB`;
+    $('imsStageVal').textContent = `阶段 ${ims.stage || ims.state || '--'}`;
+    $('imsErrorVal').textContent = ims.error || '';
     $('imsNumVal').textContent = ims.msisdn ? maskStr(ims.msisdn, 4) : '(未注册)';
     $('imsSmsCnt').textContent = ims.smsCount || 0;
     $('imsIp6Val').textContent = maskStr(ims.ipv6, 6);
     $('imsPcscfVal').textContent = 'P-CSCF: ' + maskStr(ims.pcscf, 6);
     $('imsMode').value = cfg.mode || 'auto'; $('imsApn').value = cfg.apn || 'ims';
     $('imsCid').value = cfg.cid || 2; $('imsIface').value = cfg.iface || 'wan2';
-    $('imsEpdg').value = cfg.epdg || ''; $('imsWebhook').value = cfg.webhook || '';
+    $('imsEpdg').value = cfg.epdg || '';
     $('imsLog').textContent = (ims.logTail&&ims.logTail.length) ? ims.logTail.join('\n') : '(暂无日志)';
   }catch(e){ toast(e.message, true); }
 }
 async function saveIms(){
-  const body = {mode:$('imsMode').value, apn:$('imsApn').value.trim()||'ims', cid:Number($('imsCid').value)||2, iface:$('imsIface').value.trim()||'wan2', epdg:$('imsEpdg').value.trim(), webhook:$('imsWebhook').value.trim()};
+  const body = {mode:$('imsMode').value, apn:$('imsApn').value.trim()||'ims', cid:Number($('imsCid').value)||2, iface:$('imsIface').value.trim()||'wan2', epdg:$('imsEpdg').value.trim()};
   try{ await api('/api/ims', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); toast('IMS 配置已应用'); setTimeout(()=>{loadIms();loadOverview();},1500); }
   catch(e){ toast(e.message, true); }
 }
@@ -1105,29 +1222,273 @@ async function saveWifi(){
   catch(e){ toast(e.message, true); }
 }
 
-function syncNotifyHints(){
-  const ch = $('nfCh').value;
-  const ph = {feishu:'https://open.feishu.cn/open-apis/bot/v2/hook/xxx', bark:'https://api.day.app/your_key', telegram:'https://api.telegram.org (留空默认官方)', wecom:'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx', dingtalk:'https://oapi.dingtalk.com/robot/send?access_token=xxx', pushplus:'无需填写（填下方 Token 即可）', webhook:'https://your-server.com/sms-hook'};
-  $('nfUrl').placeholder = ph[ch] || '';
-}
-async function loadNotify(){
+/* ---------------------------------------------------------------- 通话中心 */
+async function loadCalls(){
   try{
-    const d = await api('/api/notify'); const n = d.notify || {};
-    $('nfCh').value = n.channel||'feishu'; $('nfPrefix').value = n.titlePrefix||'[U10S SMS]';
-    $('nfUrl').value = n.url||''; $('nfToken').value = n.token||''; $('nfTarget').value = n.target||'';
-    $('nfEnabled').checked = !!n.enabled; syncNotifyHints();
-  }catch(e){}
+    const d = await api('/api/calls');
+    callsList = d.calls || [];
+    renderCalls();
+    $('navCallCnt').textContent = callsList.filter(c => c.state === 'missed').length;
+  }catch(e){ toast(e.message, true); }
 }
-function getNotifyBody(){
-  return {enabled:$('nfEnabled').checked, channel:$('nfCh').value, url:$('nfUrl').value.trim(), token:$('nfToken').value.trim(), target:$('nfTarget').value.trim(), titlePrefix:$('nfPrefix').value.trim()||'[U10S SMS]'};
+function callStateLabel(s){
+  return {missed:'未接', rejected:'已拦截', answered:'已接听', dialed:'已拨'}[s] || s || '--';
 }
-async function saveNotify(){
-  try{ await api('/api/notify', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(getNotifyBody())}); toast('转发配置已保存'); }
+function renderCalls(){
+  $('callCount').textContent = callsList.length;
+  $('callList').innerHTML = callsList.length ? callsList.map(c => `
+    <div class="item">
+      <div class="item-h">
+        <div>
+          <span class="badge ${c.state==='missed'?'amber':(c.state==='rejected'?'red':'green')}">${esc(callStateLabel(c.state))}</span>
+          <span class="badge">${esc((c.channel||'ims').toUpperCase())}</span>
+          <strong class="mono">${esc(maskStr(c.peer,4))}</strong>
+        </div>
+        <div class="actions">
+          <span class="kpi-sub">${esc(c.timestamp)}</span>
+          <button class="btn" data-peer="${esc(c.peer)}" onclick="callToSms(this.dataset.peer)">发短信</button>
+          <button class="btn danger" data-id="${esc(c.id)}" onclick="deleteCall(this.dataset.id)">删除</button>
+        </div>
+      </div>
+      <div class="kpi-sub">方向 ${esc(c.direction)} · 时长 ${c.durationSec ?? 0} 秒</div>
+    </div>`).join('') : '<div class="kpi-sub">暂无通话记录</div>';
+}
+function callToSms(peer){
+  smsPeer = peer || '';
+  $('smsTo').value = smsPeer;
+  document.querySelectorAll('.nav button').forEach(el => el.classList.toggle('active', el.dataset.page==='sms'));
+  document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
+  $('p-sms').classList.add('active');
+  curPage = 'sms';
+  $('pageTitle').textContent = TITLES.sms;
+  loadSms();
+}
+async function deleteCall(id){
+  if(!id || !confirm('确认删除这条通话记录？')) return;
+  try{ await api('/api/calls/delete', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[id]})}); loadCalls(); }
   catch(e){ toast(e.message, true); }
 }
-async function testNotify(){
-  try{ const r = await api('/api/notify/test', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(getNotifyBody())}); toast('测试推送成功: '+(r.response||'OK')); }
-  catch(e){ toast('测试推送失败: '+e.message, true); }
+async function clearCalls(){
+  if(!confirm('确认清空全部通话记录？')) return;
+  try{ await api('/api/calls', {method:'DELETE'}); toast('通话记录已清空'); loadCalls(); }
+  catch(e){ toast(e.message, true); }
+}
+
+/* ---------------------------------------------------------------- 代理中心 */
+async function loadProxy(){
+  try{
+    const d = await api('/api/proxy');
+    proxyCfg = d.config || {proxies:[], defaultId:'', local:{}};
+    if(!proxyCfg.proxies) proxyCfg.proxies = [];
+    if(!proxyCfg.local) proxyCfg.local = {enabled:false, listenAddr:'0.0.0.0', listenPort:1080, authEnabled:false, username:'', password:''};
+    renderProxy();
+    renderLocalStatus(d.status);
+  }catch(e){ toast(e.message, true); }
+}
+function renderProxy(){
+  const list = proxyCfg?.proxies || [];
+  $('proxyList').innerHTML = list.length ? list.map((p, i) => `
+    <div class="item">
+      <div class="item-h">
+        <strong>${esc(p.name || p.id || ('代理 ' + (i + 1)))}</strong>
+        <div class="actions">
+          <button class="btn" onclick="testProxyRow(${i})">测试</button>
+          <button class="btn danger" onclick="removeProxyRow(${i})">删除</button>
+        </div>
+      </div>
+      <div class="frow">
+        <div><label class="lbl">ID</label><input value="${esc(p.id||'')}" oninput="proxyField(${i},'id',this.value)"></div>
+        <div><label class="lbl">名称</label><input value="${esc(p.name||'')}" oninput="proxyField(${i},'name',this.value)"></div>
+        <div><label class="lbl">类型</label>
+          <select onchange="proxyField(${i},'kind',this.value)">
+            <option value="socks5" ${(p.kind||'socks5')==='socks5'?'selected':''}>SOCKS5</option>
+            <option value="http" ${p.kind==='http'?'selected':''}>HTTP CONNECT</option>
+          </select>
+        </div>
+        <div><label class="lbl">地址 host:port</label><input value="${esc(p.addr||'')}" placeholder="127.0.0.1:1080" oninput="proxyField(${i},'addr',this.value)"></div>
+      </div>
+      <div class="frow">
+        <div><label class="lbl">用户名（选填）</label><input value="${esc(p.username||'')}" oninput="proxyField(${i},'username',this.value)"></div>
+        <div><label class="lbl">密码（选填）</label><input type="password" value="${esc(p.password||'')}" oninput="proxyField(${i},'password',this.value)"></div>
+        <div><label class="lbl">启用</label><label class="chk"><input type="checkbox" ${p.enabled!==false?'checked':''} onchange="proxyField(${i},'enabled',this.checked)"> 已启用</label></div>
+      </div>
+    </div>`).join('') : '<div class="kpi-sub">暂无上游代理</div>';
+  const sel = $('proxyDefault');
+  sel.innerHTML = '<option value="">直连（不使用默认代理）</option>' +
+    list.map(p => `<option value="${esc(p.id)}" ${proxyCfg.defaultId===p.id?'selected':''}>${esc(p.name||p.id)}</option>`).join('');
+  sel.onchange = () => { proxyCfg.defaultId = sel.value; };
+  const l = proxyCfg.local || {};
+  if(!$('lpAddr').matches(':focus')) $('lpAddr').value = l.listenAddr || '0.0.0.0';
+  if(!$('lpPort').matches(':focus')) $('lpPort').value = l.listenPort ?? 1080;
+  $('lpEnabled').checked = !!l.enabled;
+  $('lpAuth').checked = !!l.authEnabled;
+  if(!$('lpUser').matches(':focus')) $('lpUser').value = l.username || '';
+  if(!$('lpPass').matches(':focus')) $('lpPass').value = l.password || '';
+}
+function proxyField(i, key, val){ if(proxyCfg?.proxies?.[i]) proxyCfg.proxies[i][key] = val; }
+function addProxyRow(){
+  if(!proxyCfg) proxyCfg = {proxies:[], defaultId:'', local:{}};
+  if(!proxyCfg.proxies) proxyCfg.proxies = [];
+  const n = proxyCfg.proxies.length + 1;
+  proxyCfg.proxies.push({id:'proxy-'+n, name:'', kind:'socks5', addr:'', username:'', password:'', enabled:true});
+  renderProxy();
+}
+function removeProxyRow(i){
+  if(!confirm('确认删除这个上游代理？')) return;
+  proxyCfg.proxies.splice(i, 1);
+  renderProxy();
+}
+async function testProxyRow(i){
+  const p = proxyCfg?.proxies?.[i];
+  if(!p) return;
+  toast('正在测试代理...');
+  try{
+    const d = await api('/api/proxy/test', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
+    const r = d.result || {};
+    toast(r.ok ? `代理可用 (${r.latencyMs ?? 0} ms)` : `代理不可用: ${r.error || '未知错误'}`, !r.ok);
+  }catch(e){ toast(e.message, true); }
+}
+function renderLocalStatus(st){
+  if(!st) return;
+  const badge = $('localProxyBadge');
+  badge.textContent = st.running ? `运行 ${st.listen || ''}` : '已停止';
+  badge.className = 'badge ' + (st.running ? 'green' : '');
+  $('localProxyStatus').textContent = `连接 ${st.connections ?? 0} · 活跃 ${st.activeConnections ?? 0}${st.lastError ? ' · ' + st.lastError : ''}`;
+}
+function getProxyBody(){
+  const l = {
+    enabled: $('lpEnabled').checked,
+    listenAddr: $('lpAddr').value.trim() || '0.0.0.0',
+    listenPort: Number($('lpPort').value) || 1080,
+    authEnabled: $('lpAuth').checked,
+    username: $('lpUser').value.trim(),
+    password: $('lpPass').value,
+  };
+  return {
+    proxies: proxyCfg?.proxies || [],
+    defaultId: proxyCfg?.defaultId || '',
+    local: l,
+  };
+}
+async function saveProxy(){
+  try{
+    const d = await api('/api/proxy', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(getProxyBody())});
+    proxyCfg = d.config || proxyCfg;
+    renderProxy();
+    renderLocalStatus(d.status);
+    toast('代理配置已保存');
+  }catch(e){ toast(e.message, true); }
+}
+
+/* ---------------------------------------------------------------- 通知中心 */
+async function loadNotify(){
+  try{
+    const d = await api('/api/notify');
+    notifyCfg = d.notify || {channels:[]};
+    if(!notifyCfg.channels) notifyCfg.channels = [];
+    notifyProxies = d.proxies || [];
+    notifyStatus = d.status || null;
+    renderNotify();
+    renderNotifyStatus();
+  }catch(e){ toast(e.message, true); }
+}
+function notifyField(i, key, val){ if(notifyCfg?.channels?.[i]) notifyCfg.channels[i][key] = val; }
+function notifyEvent(i, ev, on){
+  const ch = notifyCfg?.channels?.[i]; if(!ch) return;
+  if(!ch.events) ch.events = [];
+  if(on){ if(!ch.events.includes(ev)) ch.events.push(ev); }
+  else ch.events = ch.events.filter(e => e !== ev);
+}
+function addNotifyChannel(){
+  if(!notifyCfg) notifyCfg = {channels:[]};
+  notifyCfg.channels.push({
+    id:'ch-' + (notifyCfg.channels.length + 1), name:'', channel:'feishu', enabled:true,
+    url:'', token:'', target:'', titlePrefix:'[SimCtl]', events:['sms','otp'], proxyId:'', allowInvalidCerts:false
+  });
+  renderNotify();
+}
+function removeNotifyChannel(i){
+  if(!confirm('确认删除这个通知渠道？')) return;
+  notifyCfg.channels.splice(i, 1);
+  renderNotify();
+}
+function renderNotify(){
+  const list = notifyCfg?.channels || [];
+  const kinds = [['feishu','飞书'],['bark','Bark'],['telegram','Telegram'],['wecom','企业微信'],['dingtalk','钉钉'],['pushplus','PushPlus'],['webhook','Webhook']];
+  const events = [['sms','短信'],['otp','验证码'],['call','来电'],['ims','IMS'],['repeater','中继']];
+  $('notifyList').innerHTML = list.length ? list.map((ch, i) => `
+    <div class="item">
+      <div class="item-h">
+        <strong>${esc(ch.name || ch.id || ('渠道 ' + (i + 1)))}</strong>
+        <div class="actions">
+          <label class="chk"><input type="checkbox" ${ch.enabled?'checked':''} onchange="notifyField(${i},'enabled',this.checked)"> 启用</label>
+          <button class="btn" onclick="testNotifyChannel(${i})">测试</button>
+          <button class="btn danger" onclick="removeNotifyChannel(${i})">删除</button>
+        </div>
+      </div>
+      <div class="frow">
+        <div><label class="lbl">ID</label><input value="${esc(ch.id||'')}" oninput="notifyField(${i},'id',this.value)"></div>
+        <div><label class="lbl">名称</label><input value="${esc(ch.name||'')}" oninput="notifyField(${i},'name',this.value)"></div>
+        <div><label class="lbl">类型</label>
+          <select onchange="notifyField(${i},'channel',this.value)">
+            ${kinds.map(([v,l]) => `<option value="${v}" ${(ch.channel||'feishu')===v?'selected':''}>${l}</option>`).join('')}
+          </select>
+        </div>
+        <div><label class="lbl">标题前缀</label><input value="${esc(ch.titlePrefix||'')}" oninput="notifyField(${i},'titlePrefix',this.value)"></div>
+      </div>
+      <div class="frow">
+        <div><label class="lbl">URL</label><input value="${esc(ch.url||'')}" placeholder="https://..." oninput="notifyField(${i},'url',this.value)"></div>
+        <div><label class="lbl">Token</label><input value="${esc(ch.token||'')}" oninput="notifyField(${i},'token',this.value)"></div>
+        <div><label class="lbl">Target / Chat ID</label><input value="${esc(ch.target||'')}" oninput="notifyField(${i},'target',this.value)"></div>
+      </div>
+      <div class="frow">
+        <div><label class="lbl">代理</label>
+          <select onchange="notifyField(${i},'proxyId',this.value)">
+            <option value="">跟随默认</option>
+            ${notifyProxies.map(p => `<option value="${esc(p.id)}" ${ch.proxyId===p.id?'selected':''}>${esc(p.name||p.id)}</option>`).join('')}
+          </select>
+        </div>
+        <div><label class="lbl">证书校验</label><label class="chk"><input type="checkbox" ${ch.allowInvalidCerts?'checked':''} onchange="notifyField(${i},'allowInvalidCerts',this.checked)"> 允许无效证书</label></div>
+      </div>
+      <div class="chk-grid">
+        ${events.map(([v,l]) => `<label class="chk"><input type="checkbox" ${(ch.events||[]).includes(v)?'checked':''} onchange="notifyEvent(${i},'${v}',this.checked)"> ${l}</label>`).join('')}
+      </div>
+    </div>`).join('') : '<div class="kpi-sub">暂无通知渠道</div>';
+}
+function renderNotifyStatus(){
+  const st = notifyStatus || {};
+  const recent = st.recent || [];
+  $('notifyRecent').innerHTML = recent.length ? recent.slice().reverse().map(r => `
+    <div class="item">
+      <div class="item-h">
+        <div><span class="badge ${r.ok?'green':'red'}">${r.ok?'成功':'失败'}</span> <strong>${esc(r.channelName || r.channelId)}</strong> <span class="badge">${esc(r.event)}</span></div>
+        <span class="kpi-sub">${r.ts ? esc(new Date(r.ts * 1000).toLocaleString('zh-CN')) : ''}</span>
+      </div>
+      ${r.error ? `<div class="kpi-sub" style="color:var(--red)">${esc(r.error)}</div>` : ''}
+    </div>`).join('') : '<div class="kpi-sub">暂无投递记录</div>';
+  const statuses = st.channels || [];
+  if(statuses.length){
+    const stats = statuses.map(s => `${s.name || s.id}: ✓${s.delivered} ✗${s.failed}${s.lastError ? ' (' + s.lastError + ')' : ''}`).join(' · ');
+    $('notifyList').insertAdjacentHTML('beforeend', `<div class="kpi-sub" style="margin-top:8px">${esc(stats)}</div>`);
+  }
+}
+async function saveNotify(){
+  try{
+    const d = await api('/api/notify', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channels: notifyCfg?.channels || []})});
+    notifyCfg = d.notify || notifyCfg;
+    renderNotify();
+    toast('通知配置已保存');
+  }catch(e){ toast(e.message, true); }
+}
+async function testNotifyChannel(i){
+  const ch = notifyCfg?.channels?.[i];
+  if(!ch) return;
+  toast('正在发送测试通知...');
+  try{
+    const d = await api('/api/notify/test', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(ch)});
+    toast('测试通知成功: ' + (d.response || 'OK'));
+    loadNotify();
+  }catch(e){ toast('测试通知失败: ' + e.message, true); }
 }
 async function runAt(cmd){
   const c = cmd || $('atInput').value.trim(); if(!c) return;

@@ -80,5 +80,5 @@ jobs:
 
           ### One-Click Install (macOS / Linux)
           \`\`\`bash
-          curl -fsSL https://raw.githubusercontent.com/atopos31/simctl/main/scripts/install-u10s.sh | bash
+          curl -fsSL https://raw.githubusercontent.com/anti-rainer/simctl/main/scripts/install-u10s.sh | bash
           \`\`\`"

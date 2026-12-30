@@ -1,22 +1,39 @@
 //! Axum HTTP router and JSON REST handlers for `simctl`.
 
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::{Html, IntoResponse};
+use axum::extract::{ConnectInfo, State};
+use axum::http::{Request, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::calls;
 use crate::config::AppState;
 use crate::euicc::{self, DownloadRequest};
 use crate::ims::{self, ImsConfig};
-use crate::notify::{self, NotifyConfig};
-use crate::sms::{self, SendSmsRequest, SmsMessage};
+use crate::lan;
+use crate::notify::{self, NotifyChannel, NotifyConfig};
+use crate::proxy::{self, ProxyConfig, ProxyEntry};
+use crate::sms::{self, SendSmsRequest};
 use crate::system;
 use crate::wifi::{self, RepeaterConfig, WifiConfig};
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
+
+async fn lan_only(req: Request<axum::body::Body>, next: Next) -> Response {
+    if let Some(ConnectInfo(addr)) = req.extensions().get::<ConnectInfo<std::net::SocketAddr>>() {
+        if !lan::is_lan_ip(addr.ip()) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "ok": false, "error": "仅允许局域网访问" })),
+            )
+                .into_response();
+        }
+    }
+    next.run(req).await
+}
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -30,26 +47,50 @@ pub fn router(state: AppState) -> Router {
         .route("/api/esim/nickname", post(esim_nickname_handler))
         .route("/api/esim/download", post(esim_download_handler))
         .route("/api/esim/notification/process", post(esim_notif_handler))
-        .route("/api/esim/notification/process-all", post(esim_notif_all_handler))
-        .route("/api/esim/notification/remove", post(esim_notif_remove_handler))
+        .route(
+            "/api/esim/notification/process-all",
+            post(esim_notif_all_handler),
+        )
+        .route(
+            "/api/esim/notification/remove",
+            post(esim_notif_remove_handler),
+        )
         .route("/api/cellular/scan", get(cellular_scan_handler))
         .route("/api/cellular/operator", post(cellular_operator_handler))
         .route("/api/cellular/control", post(cellular_control_handler))
         .route("/api/sms", get(sms_list_handler).delete(sms_clear_handler))
+        .route("/api/sms/threads", get(sms_threads_handler))
+        .route("/api/sms/read", post(sms_read_handler))
+        .route("/api/sms/delete", post(sms_delete_handler))
         .route("/api/sms/send", post(sms_send_handler))
         .route("/api/sms/reinit", post(sms_reinit_handler))
+        .route(
+            "/api/calls",
+            get(calls_list_handler).delete(calls_clear_handler),
+        )
+        .route("/api/calls/delete", post(calls_delete_handler))
+        .route("/api/proxy", get(proxy_get_handler).post(proxy_set_handler))
+        .route("/api/proxy/test", post(proxy_test_handler))
         .route("/api/wifi", get(wifi_get_handler).post(wifi_set_handler))
         .route("/api/wifi/repeater", get(repeater_get_handler))
         .route("/api/wifi/repeater/scan", get(repeater_scan_handler))
         .route("/api/wifi/repeater/connect", post(repeater_connect_handler))
-        .route("/api/wifi/repeater/disconnect", post(repeater_disconnect_handler))
+        .route(
+            "/api/wifi/repeater/disconnect",
+            post(repeater_disconnect_handler),
+        )
         .route("/api/ims", get(ims_get_handler).post(ims_set_handler))
-        .route("/api/notify", get(notify_get_handler).post(notify_set_handler))
+        .route(
+            "/api/notify",
+            get(notify_get_handler).post(notify_set_handler),
+        )
         .route("/api/notify/test", post(notify_test_handler))
+        .route("/api/notify/status", get(notify_status_handler))
         .route("/api/system/bands", post(bands_set_handler))
         .route("/api/system/at", post(at_exec_handler))
         .route("/api/system/reboot", post(reboot_handler))
         .with_state(state)
+        .layer(middleware::from_fn(lan_only))
 }
 
 async fn index_handler() -> Html<&'static str> {
@@ -68,12 +109,20 @@ fn err_resp(msg: impl Into<String>) -> (StatusCode, Json<Value>) {
 async fn overview_handler(State(st): State<AppState>) -> impl IntoResponse {
     if st.cfg.demo {
         let d = st.demo.lock().unwrap();
+        let unread = d
+            .messages
+            .iter()
+            .filter(|m| m.direction == "in" && !m.read)
+            .count();
+        let missed = d.calls.iter().filter(|c| c.state == "missed").count();
         return Json(json!({
             "demo": true,
             "system": d.system_info(),
             "ims": d.ims,
             "wifi": d.wifi,
             "smsCount": d.messages.len(),
+            "unreadSms": unread,
+            "missedCalls": missed,
             "profileCount": d.profiles.len(),
         }));
     }
@@ -83,12 +132,21 @@ async fn overview_handler(State(st): State<AppState>) -> impl IntoResponse {
         let ims = ims::read_status(&st_c.cfg);
         let wf = wifi::get_status(&st_c.cfg);
         let msgs = sms::list_messages(&st_c.cfg);
+        let unread = msgs
+            .iter()
+            .filter(|m| m.direction == "in" && !m.read)
+            .count();
+        let call_list = calls::list_calls(&st_c.cfg);
+        let missed = call_list.iter().filter(|c| c.state == "missed").count();
         json!({
             "demo": false,
             "system": sys,
             "ims": ims,
             "wifi": wf,
             "smsCount": msgs.len(),
+            "unreadSms": unread,
+            "missedCalls": missed,
+            "callCount": call_list.len(),
         })
     })
     .await
@@ -151,7 +209,9 @@ async fn esim_enable_handler(
     let cfg = st.cfg.clone();
     match tokio::task::spawn_blocking(move || {
         ims::stop_daemon(&cfg);
-        let _ = std::process::Command::new("ifconfig").args(["wan2", "down"]).status();
+        let _ = std::process::Command::new("ifconfig")
+            .args(["wan2", "down"])
+            .status();
         euicc::enable_profile(&at, &req.iccid, req.refresh)
     })
     .await
@@ -171,7 +231,10 @@ async fn esim_enable_handler(
                     .await;
                 });
             }
-            (StatusCode::OK, Json(json!({ "ok": code == 0, "result": code })))
+            (
+                StatusCode::OK,
+                Json(json!({ "ok": code == 0, "result": code })),
+            )
         }
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
@@ -193,12 +256,17 @@ async fn esim_disable_handler(
     let cfg = st.cfg.clone();
     match tokio::task::spawn_blocking(move || {
         ims::stop_daemon(&cfg);
-        let _ = std::process::Command::new("ifconfig").args(["wan2", "down"]).status();
+        let _ = std::process::Command::new("ifconfig")
+            .args(["wan2", "down"])
+            .status();
         euicc::disable_profile(&at, &req.iccid, req.refresh)
     })
     .await
     {
-        Ok(Ok(code)) => (StatusCode::OK, Json(json!({ "ok": code == 0, "result": code }))),
+        Ok(Ok(code)) => (
+            StatusCode::OK,
+            Json(json!({ "ok": code == 0, "result": code })),
+        ),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }
@@ -217,7 +285,10 @@ async fn esim_delete_handler(
     }
     let at = st.at.clone();
     match tokio::task::spawn_blocking(move || euicc::delete_profile(&at, &req.iccid)).await {
-        Ok(Ok(code)) => (StatusCode::OK, Json(json!({ "ok": code == 0, "result": code }))),
+        Ok(Ok(code)) => (
+            StatusCode::OK,
+            Json(json!({ "ok": code == 0, "result": code })),
+        ),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }
@@ -244,7 +315,10 @@ async fn esim_nickname_handler(
     match tokio::task::spawn_blocking(move || euicc::set_nickname(&at, &req.iccid, &req.nickname))
         .await
     {
-        Ok(Ok(code)) => (StatusCode::OK, Json(json!({ "ok": code == 0, "result": code }))),
+        Ok(Ok(code)) => (
+            StatusCode::OK,
+            Json(json!({ "ok": code == 0, "result": code })),
+        ),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }
@@ -363,7 +437,10 @@ async fn esim_notif_remove_handler(
     match tokio::task::spawn_blocking(move || euicc::remove_notification_only(&at, req.seq_number))
         .await
     {
-        Ok(Ok(code)) => (StatusCode::OK, Json(json!({ "ok": code == 0, "result": code }))),
+        Ok(Ok(code)) => (
+            StatusCode::OK,
+            Json(json!({ "ok": code == 0, "result": code })),
+        ),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }
@@ -379,7 +456,10 @@ async fn cellular_scan_handler(State(st): State<AppState>) -> impl IntoResponse 
     }
     let at = st.at.clone();
     match tokio::task::spawn_blocking(move || system::scan_operators(&at)).await {
-        Ok(Ok(ops)) => (StatusCode::OK, Json(json!({ "ok": true, "operators": ops }))),
+        Ok(Ok(ops)) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "operators": ops })),
+        ),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }
@@ -409,7 +489,10 @@ async fn cellular_operator_handler(
             d.cops_mode = 1;
             d.plmn = p;
         }
-        return (StatusCode::OK, Json(json!({ "ok": true, "response": "OK" })));
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "response": "OK" })),
+        );
     }
     let at = st.at.clone();
     match tokio::task::spawn_blocking(move || {
@@ -450,7 +533,10 @@ async fn cellular_control_handler(
             "dns" => d.dns_servers = req.dns_servers,
             _ => {}
         }
-        return (StatusCode::OK, Json(json!({ "ok": true, "message": "Demo applied" })));
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "message": "Demo applied" })),
+        );
     }
 
     let at = st.at.clone();
@@ -479,6 +565,134 @@ async fn sms_list_handler(State(st): State<AppState>) -> impl IntoResponse {
     }
     let msgs = sms::list_messages(&st.cfg);
     Json(json!({ "ok": true, "messages": msgs }))
+}
+
+async fn sms_threads_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        let d = st.demo.lock().unwrap();
+        return Json(json!({ "ok": true, "threads": d.threads() }));
+    }
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || sms::list_threads(&cfg)).await {
+        Ok(threads) => Json(json!({ "ok": true, "threads": threads })),
+        Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SmsReadReq {
+    #[serde(default)]
+    ids: Vec<String>,
+    #[serde(default)]
+    peer: Option<String>,
+    #[serde(default)]
+    all: bool,
+}
+
+async fn sms_read_handler(
+    State(st): State<AppState>,
+    Json(req): Json<SmsReadReq>,
+) -> impl IntoResponse {
+    if st.cfg.demo {
+        let mut d = st.demo.lock().unwrap();
+        d.mark_read(&req.ids, req.peer.as_deref(), req.all);
+        return (StatusCode::OK, Json(json!({ "ok": true })));
+    }
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || {
+        sms::mark_read(&cfg, &req.ids, req.peer.as_deref(), req.all)
+    })
+    .await
+    {
+        Ok(Ok(())) => (StatusCode::OK, Json(json!({ "ok": true }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SmsDeleteReq {
+    #[serde(default)]
+    ids: Vec<String>,
+    #[serde(default)]
+    peer: Option<String>,
+}
+
+async fn sms_delete_handler(
+    State(st): State<AppState>,
+    Json(req): Json<SmsDeleteReq>,
+) -> impl IntoResponse {
+    if req.ids.is_empty() && req.peer.is_none() {
+        return err_resp("缺少要删除的短信 id 或会话 peer");
+    }
+    if st.cfg.demo {
+        let mut d = st.demo.lock().unwrap();
+        d.delete_messages(&req.ids, req.peer.as_deref());
+        return (StatusCode::OK, Json(json!({ "ok": true })));
+    }
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || {
+        sms::delete_messages(&cfg, &req.ids, req.peer.as_deref())
+    })
+    .await
+    {
+        Ok(Ok(())) => (StatusCode::OK, Json(json!({ "ok": true }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
+async fn calls_list_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        let d = st.demo.lock().unwrap();
+        return Json(json!({ "ok": true, "calls": d.calls }));
+    }
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || calls::list_calls(&cfg)).await {
+        Ok(list) => Json(json!({ "ok": true, "calls": list })),
+        Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
+    }
+}
+
+async fn calls_clear_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        st.demo.lock().unwrap().calls.clear();
+        return (StatusCode::OK, Json(json!({ "ok": true })));
+    }
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || calls::clear_calls(&cfg)).await {
+        Ok(Ok(())) => (StatusCode::OK, Json(json!({ "ok": true }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct CallsDeleteReq {
+    #[serde(default)]
+    ids: Vec<String>,
+}
+
+async fn calls_delete_handler(
+    State(st): State<AppState>,
+    Json(req): Json<CallsDeleteReq>,
+) -> impl IntoResponse {
+    if req.ids.is_empty() {
+        return err_resp("缺少要删除的通话记录 id");
+    }
+    if st.cfg.demo {
+        let mut d = st.demo.lock().unwrap();
+        d.calls.retain(|c| !req.ids.contains(&c.id));
+        return (StatusCode::OK, Json(json!({ "ok": true })));
+    }
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || calls::delete_calls(&cfg, &req.ids)).await {
+        Ok(Ok(())) => (StatusCode::OK, Json(json!({ "ok": true }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
 }
 
 async fn sms_clear_handler(State(st): State<AppState>) -> impl IntoResponse {
@@ -604,7 +818,10 @@ async fn repeater_connect_handler(
         d.repeater.dns = vec!["192.168.10.1".into(), "1.1.1.1".into()];
         d.repeater.subnet_conflict = false;
         d.repeater.config = req;
-        return (StatusCode::OK, Json(json!({ "ok": true, "repeater": d.repeater })));
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "repeater": d.repeater })),
+        );
     }
     let cfg = st.cfg.clone();
     match tokio::task::spawn_blocking(move || wifi::connect_repeater(&cfg, &req)).await {
@@ -624,7 +841,10 @@ async fn repeater_disconnect_handler(State(st): State<AppState>) -> impl IntoRes
         d.repeater.ip.clear();
         d.repeater.gateway.clear();
         d.repeater.config.enabled = false;
-        return (StatusCode::OK, Json(json!({ "ok": true, "repeater": d.repeater })));
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "repeater": d.repeater })),
+        );
     }
     let cfg = st.cfg.clone();
     match tokio::task::spawn_blocking(move || wifi::disconnect_repeater(&cfg)).await {
@@ -670,9 +890,19 @@ async fn ims_set_handler(
 async fn notify_get_handler(State(st): State<AppState>) -> impl IntoResponse {
     if st.cfg.demo {
         let d = st.demo.lock().unwrap();
-        return Json(json!({ "ok": true, "notify": d.notify }));
+        return Json(json!({
+            "ok": true,
+            "notify": d.notify,
+            "proxies": proxy::load_config(&st.cfg).proxies,
+            "status": notify::status_snapshot(&st.cfg),
+        }));
     }
-    Json(json!({ "ok": true, "notify": notify::load_config(&st.cfg) }))
+    Json(json!({
+        "ok": true,
+        "notify": notify::load_config(&st.cfg),
+        "proxies": proxy::load_config(&st.cfg).proxies,
+        "status": notify::status_snapshot(&st.cfg),
+    }))
 }
 
 async fn notify_set_handler(
@@ -683,15 +913,17 @@ async fn notify_set_handler(
         st.demo.lock().unwrap().notify = req.clone();
         return (StatusCode::OK, Json(json!({ "ok": true, "notify": req })));
     }
-    match notify::save_config(&st.cfg, &req) {
-        Ok(()) => (StatusCode::OK, Json(json!({ "ok": true, "notify": req }))),
-        Err(e) => err_resp(e),
+    let cfg = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || notify::save_config(&cfg, req)).await {
+        Ok(Ok(saved)) => (StatusCode::OK, Json(json!({ "ok": true, "notify": saved }))),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
     }
 }
 
 async fn notify_test_handler(
     State(st): State<AppState>,
-    Json(req): Json<NotifyConfig>,
+    Json(req): Json<NotifyChannel>,
 ) -> impl IntoResponse {
     if st.cfg.demo {
         return (
@@ -699,20 +931,63 @@ async fn notify_test_handler(
             Json(json!({ "ok": true, "response": "Demo test notification sent" })),
         );
     }
-    let sample = SmsMessage {
-        id: "test".into(),
-        direction: "in".into(),
-        channel: "ims".into(),
-        peer: "+10005550199".into(),
-        local: "U10S".into(),
-        timestamp: "test".into(),
-        text: "SimCtl test notification. Verification code: 123456".into(),
-        otp: Some("123456".into()),
-    };
-    match notify::forward_sms(&req, &sample).await {
+    let cfg = st.cfg.clone();
+    match notify::test_channel(&cfg, &req).await {
         Ok(r) => (StatusCode::OK, Json(json!({ "ok": true, "response": r }))),
         Err(e) => err_resp(e),
     }
+}
+
+async fn notify_status_handler(State(st): State<AppState>) -> impl IntoResponse {
+    Json(json!({ "ok": true, "status": notify::status_snapshot(&st.cfg) }))
+}
+
+async fn proxy_get_handler(State(st): State<AppState>) -> impl IntoResponse {
+    let cfg = proxy::load_config(&st.cfg);
+    Json(json!({
+        "ok": true,
+        "config": cfg,
+        "status": st.local_proxy.status(),
+    }))
+}
+
+async fn proxy_set_handler(
+    State(st): State<AppState>,
+    Json(req): Json<ProxyConfig>,
+) -> impl IntoResponse {
+    if st.cfg.demo {
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "config": proxy::normalize_config(req),
+                "status": st.local_proxy.status(),
+            })),
+        );
+    }
+    let cfg = st.cfg.clone();
+    let saved = match tokio::task::spawn_blocking(move || proxy::save_config(&cfg, req)).await {
+        Ok(Ok(saved)) => saved,
+        Ok(Err(e)) => return err_resp(e),
+        Err(e) => return err_resp(e.to_string()),
+    };
+    proxy::reconcile_local(&st.local_proxy, &saved).await;
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "config": saved,
+            "status": st.local_proxy.status(),
+        })),
+    )
+}
+
+async fn proxy_test_handler(Json(req): Json<ProxyEntry>) -> impl IntoResponse {
+    let result = proxy::probe(&req).await;
+    (
+        StatusCode::OK,
+        Json(json!({ "ok": true, "result": result })),
+    )
 }
 
 #[derive(Deserialize)]
@@ -739,13 +1014,19 @@ async fn bands_set_handler(
         } else {
             format!("custom({:?})", req.bands)
         };
-        return (StatusCode::OK, Json(json!({ "ok": true, "response": "OK" })));
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "response": "OK" })),
+        );
     }
     let at = st.at.clone();
     match tokio::task::spawn_blocking(move || system::set_lte_bands(&at, &req.bands, req.apply_now))
         .await
     {
-        Ok(Ok(resp)) => (StatusCode::OK, Json(json!({ "ok": true, "response": resp }))),
+        Ok(Ok(resp)) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "response": resp })),
+        ),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }
@@ -756,10 +1037,7 @@ struct AtReq {
     cmd: String,
 }
 
-async fn at_exec_handler(
-    State(st): State<AppState>,
-    Json(req): Json<AtReq>,
-) -> impl IntoResponse {
+async fn at_exec_handler(State(st): State<AppState>, Json(req): Json<AtReq>) -> impl IntoResponse {
     let cmd = req.cmd.trim().to_string();
     if cmd.is_empty() || !cmd.to_ascii_uppercase().starts_with("AT") {
         return err_resp("Command must start with AT");
@@ -772,7 +1050,10 @@ async fn at_exec_handler(
     }
     let at = st.at.clone();
     match tokio::task::spawn_blocking(move || at.exec(&cmd, 6000)).await {
-        Ok(Ok(resp)) => (StatusCode::OK, Json(json!({ "ok": true, "response": resp.trim() }))),
+        Ok(Ok(resp)) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "response": resp.trim() })),
+        ),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }

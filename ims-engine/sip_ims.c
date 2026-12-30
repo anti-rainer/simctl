@@ -87,71 +87,6 @@ static void write_status(const char *path, const char *mode, const char *state, 
     fclose(f);
 }
 
-static void json_escape(const char *in, char *out, size_t max_out) {
-    size_t o = 0;
-    for (size_t i = 0; in[i] && o + 6 < max_out; i++) {
-        unsigned char c = (unsigned char)in[i];
-        if (c == '"' || c == '\\') { out[o++] = '\\'; out[o++] = (char)c; }
-        else if (c == '\n') { out[o++] = '\\'; out[o++] = 'n'; }
-        else if (c == '\r') { out[o++] = '\\'; out[o++] = 'r'; }
-        else if (c < 0x20) { out[o++] = ' '; }
-        else out[o++] = (char)c;
-    }
-    out[o] = '\0';
-}
-
-static void post_webhook(const char *url, const char *sender, const char *ts,
-                         const char *text, const char *msisdn) {
-    if (!url || strncmp(url, "http://", 7) != 0) return;
-    const char *hp = url + 7;
-    const char *slash = strchr(hp, '/');
-    char host[128], path[256];
-    int port = 80;
-    if (slash) {
-        size_t hl = (size_t)(slash - hp);
-        if (hl >= sizeof(host)) hl = sizeof(host) - 1;
-        memcpy(host, hp, hl); host[hl] = '\0';
-        snprintf(path, sizeof(path), "%s", slash);
-    } else {
-        snprintf(host, sizeof(host), "%s", hp);
-        strcpy(path, "/");
-    }
-    char *colon = strchr(host, ':');
-    if (colon) { *colon = '\0'; port = atoi(colon + 1); }
-
-    char esender[128], etext[2048], body[2560];
-    json_escape(sender, esender, sizeof(esender));
-    json_escape(text, etext, sizeof(etext));
-    int blen = snprintf(body, sizeof(body),
-                        "{\"source\":\"u10s-ims\",\"to\":\"%s\",\"from\":\"%s\",\"time\":\"%s\",\"text\":\"%s\"}",
-                        msisdn, esender, ts, etext);
-
-    struct addrinfo hints, *res = NULL;
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    char port_s[16];
-    snprintf(port_s, sizeof(port_s), "%d", port);
-    if (getaddrinfo(host, port_s, &hints, &res) != 0 || !res) return;
-    int s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    if (s >= 0) {
-        struct timeval tv = {5, 0};
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-        if (connect(s, res->ai_addr, res->ai_addrlen) == 0) {
-            char req[3072];
-            int rlen = snprintf(req, sizeof(req),
-                                "POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
-                                path, host, blen, body);
-            send(s, req, (size_t)rlen, 0);
-            char tmp[256];
-            recv(s, tmp, sizeof(tmp), 0);
-        }
-        close(s);
-    }
-    freeaddrinfo(res);
-}
-
 static void emit_sms(const sip_cfg_t *cfg, const char *sender, const char *ts,
                      const char *smsc, const char *text, const char *msisdn) {
     printf("\n[SMS RECEIVED!!] from=%s time=%s smsc=%s\n  %s\n\n", sender, ts, smsc, text);
@@ -169,8 +104,61 @@ static void emit_sms(const sip_cfg_t *cfg, const char *sender, const char *ts,
             fclose(f);
         }
     }
-    if (cfg->webhook_url && cfg->webhook_url[0]) {
-        post_webhook(cfg->webhook_url, sender, ts, text, msisdn);
+}
+
+static void call_log_write(const sip_cfg_t *cfg, const char *state, const char *peer, const char *channel) {
+    if (!cfg->call_log_path || !cfg->call_log_path[0]) return;
+    time_t now = time(NULL);
+    struct tm tm_now;
+    gmtime_r(&now, &tm_now);
+    char ts[32];
+    strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tm_now);
+    FILE *f = fopen(cfg->call_log_path, "a");
+    if (!f) return;
+    fprintf(f, "[%s] dir=in state=%s peer=%s ch=%s duration=0\n", ts, state, peer, channel);
+    fclose(f);
+}
+
+static int recent_call_seen(const char *call_id) {
+    static char ids[16][96];
+    static int next_slot = 0;
+    if (!call_id || !call_id[0]) return 0;
+    for (int i = 0; i < 16; i++) {
+        if (ids[i][0] && strcmp(ids[i], call_id) == 0) return 1;
+    }
+    snprintf(ids[next_slot], sizeof(ids[next_slot]), "%s", call_id);
+    next_slot = (next_slot + 1) % 16;
+    return 0;
+}
+
+static void extract_caller(const char *hdr, char *out, size_t max_out) {
+    out[0] = '\0';
+    if (!hdr || !hdr[0] || max_out == 0) return;
+    const char *p = strstr(hdr, "sip:");
+    if (!p) p = strstr(hdr, "sips:");
+    size_t skip = 4;
+    if (!p) {
+        p = strstr(hdr, "tel:");
+        skip = 4;
+    }
+    if (!p) return;
+    p += skip;
+    size_t i = 0;
+    while (*p && i + 1 < max_out) {
+        if (*p == '@' || *p == '>' || *p == ';' || *p == ' ' || *p == '\r' || *p == '\n') break;
+        out[i++] = *p++;
+    }
+    out[i] = '\0';
+}
+
+static void send_sip_response(vowifi_tun_t *tun, int is_gm, uint16_t sp, uint16_t dp,
+                              const char *msg, size_t len) {
+    if (is_gm) {
+        uint32_t rspi = (sp == tun->gm_peer_port_c && tun->gm_peer_spi_c)
+                        ? tun->gm_peer_spi_c : tun->gm_peer_spi_s;
+        vowifi_send_gm_sip(tun, dp, sp, rspi, (const uint8_t *)msg, len);
+    } else {
+        vowifi_send_udp_sip(tun, dp, sp, (const uint8_t *)msg, len);
     }
 }
 
@@ -692,6 +680,49 @@ int sip_ims_run(vowifi_tun_t *tun, const sip_cfg_t *cfg) {
                     printf("[SIP] Sent 200 OK + RP-ACK (MR=%u)\n", sms.rp_mr);
                 }
             }
+        } else if (strncmp(msg, "INVITE ", 7) == 0) {
+            char via[256], from_h[256], to_h[256], cid[128], cseq_h[64], pai[256];
+            sip_get_header(msg, "Via", via, sizeof(via));
+            sip_get_header(msg, "From", from_h, sizeof(from_h));
+            sip_get_header(msg, "To", to_h, sizeof(to_h));
+            sip_get_header(msg, "Call-ID", cid, sizeof(cid));
+            sip_get_header(msg, "CSeq", cseq_h, sizeof(cseq_h));
+            sip_get_header(msg, "P-Asserted-Identity", pai, sizeof(pai));
+            char caller[96] = "";
+            if (pai[0]) extract_caller(pai, caller, sizeof(caller));
+            if (!caller[0]) extract_caller(from_h, caller, sizeof(caller));
+            if (!recent_call_seen(cid)) {
+                printf("[CALL] INCOMING from=%s Call-ID=%s (no audio path, rejecting with 486)\n",
+                       caller[0] ? caller : "(unknown)", cid);
+                fflush(stdout);
+                call_log_write(cfg, "missed", caller[0] ? caller : "(unknown)",
+                               cfg->mode_name ? cfg->mode_name : "ims");
+            }
+            char reply[1024];
+            int rl = snprintf(reply, sizeof(reply),
+                "SIP/2.0 486 Busy Here\r\nVia: %s\r\nFrom: %s\r\nTo: %s;tag=u10sbusy\r\n"
+                "Call-ID: %s\r\nCSeq: %s\r\nContent-Length: 0\r\n\r\n",
+                via, from_h, to_h, cid, cseq_h);
+            if (rl > 0 && (size_t)rl < sizeof(reply)) {
+                send_sip_response(tun, is_gm, sp, dp, reply, (size_t)rl);
+            }
+        } else if (strncmp(msg, "CANCEL ", 7) == 0 || strncmp(msg, "BYE ", 4) == 0) {
+            char via[256], from_h[256], to_h[256], cid[128], cseq_h[64];
+            sip_get_header(msg, "Via", via, sizeof(via));
+            sip_get_header(msg, "From", from_h, sizeof(from_h));
+            sip_get_header(msg, "To", to_h, sizeof(to_h));
+            sip_get_header(msg, "Call-ID", cid, sizeof(cid));
+            sip_get_header(msg, "CSeq", cseq_h, sizeof(cseq_h));
+            char ok[1024];
+            int okl = snprintf(ok, sizeof(ok),
+                "SIP/2.0 200 OK\r\nVia: %s\r\nFrom: %s\r\nTo: %s;tag=u10scall\r\n"
+                "Call-ID: %s\r\nCSeq: %s\r\nContent-Length: 0\r\n\r\n",
+                via, from_h, to_h, cid, cseq_h);
+            if (okl > 0 && (size_t)okl < sizeof(ok)) {
+                send_sip_response(tun, is_gm, sp, dp, ok, (size_t)okl);
+            }
+        } else if (strncmp(msg, "ACK ", 4) == 0) {
+            /* ACK needs no response */
         } else if (strncmp(msg, "OPTIONS ", 8) == 0 || strncmp(msg, "NOTIFY ", 7) == 0) {
             char via[256], from_h[256], to_h[256], cid[128], cseq_h[64];
             sip_get_header(msg, "Via", via, sizeof(via));

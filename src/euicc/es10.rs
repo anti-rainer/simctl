@@ -62,8 +62,7 @@ pub fn decode_b64_flex(s: &str) -> Result<Vec<u8>, String> {
     base64::engine::general_purpose::STANDARD
         .decode(&clean)
         .or_else(|_| {
-            base64::engine::general_purpose::STANDARD_NO_PAD
-                .decode(clean.trim_end_matches('='))
+            base64::engine::general_purpose::STANDARD_NO_PAD.decode(clean.trim_end_matches('='))
         })
         .map_err(|e| format!("base64 decode: {}", e))
 }
@@ -311,14 +310,14 @@ pub fn list_notifications(sess: &ApduSession<'_>) -> Result<Vec<NotificationInfo
     Ok(out)
 }
 
-pub fn retrieve_notification(
-    sess: &ApduSession<'_>,
-    seq: u64,
-) -> Result<(String, String), String> {
+pub fn retrieve_notification(sess: &ApduSession<'_>, seq: u64) -> Result<(String, String), String> {
     let seq_bytes = encode_u64_be(seq);
     let req = DerBuilder::constructed(
         0xBF2B,
-        vec![DerBuilder::constructed(0xA0, vec![DerBuilder::bytes(0x80, seq_bytes)])],
+        vec![DerBuilder::constructed(
+            0xA0,
+            vec![DerBuilder::bytes(0x80, seq_bytes)],
+        )],
     )
     .pack();
     let resp = sess.es10x_command(&req)?;
@@ -342,11 +341,8 @@ pub fn retrieve_notification(
 }
 
 pub fn remove_notification(sess: &ApduSession<'_>, seq: u64) -> Result<u64, String> {
-    let req = DerBuilder::constructed(
-        0xBF30,
-        vec![DerBuilder::bytes(0x80, encode_u64_be(seq))],
-    )
-    .pack();
+    let req =
+        DerBuilder::constructed(0xBF30, vec![DerBuilder::bytes(0x80, encode_u64_be(seq))]).pack();
     let resp = sess.es10x_command(&req)?;
     let root = find_tag(&resp, 0xBF30)?;
     let res = find_tag(root.value, 0x80)?;

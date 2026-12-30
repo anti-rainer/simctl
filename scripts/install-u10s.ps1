@@ -1,12 +1,12 @@
-# One-click ADB installer for SimCtl + u10s-ims on ZTE U10S (Windows PowerShell)
+# One-click ADB installer for SimCtl + u10s-ims on ZTE U10S / F32 Pro (Windows PowerShell)
 param(
     [string]$Version = "latest",
-    [int]$Port = 9090,
+    [int]$Port = 8088,
     [switch]$NoAutostart
 )
 
 $ErrorActionPreference = "Stop"
-$Repo = "atopos31/simctl"
+$Repo = "anti-rainer/simctl"
 $BaseUrl = if ($Version -eq "latest") {
     "https://github.com/$Repo/releases/latest/download"
 } else {

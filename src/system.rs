@@ -134,10 +134,16 @@ pub fn plmn_display_name(plmn: &str, fallback: &str) -> String {
 }
 
 pub fn read_system(at: &AtClient) -> SystemInfo {
+    let battery = read_battery();
+    let model = if battery.status.eq_ignore_ascii_case("no battery") {
+        "ZTE F32 Pro (ZX297520V3)".to_string()
+    } else {
+        "ZTE U10S (ZX297520V3)".to_string()
+    };
     SystemInfo {
-        model: "ZTE U10S (ZX297520V3)".into(),
+        model,
         uptime_sec: read_uptime(),
-        battery: read_battery(),
+        battery,
         memory: read_memory(),
         traffic: read_traffic("wan1"),
         cellular: read_cellular(at),
@@ -262,7 +268,11 @@ fn read_iface_ips(iface: &str) -> (String, String) {
         for line in s.lines() {
             let t = line.trim();
             if let Some(p) = t.find("inet addr:") {
-                ipv4 = t[p + 10..].split_whitespace().next().unwrap_or("").to_string();
+                ipv4 = t[p + 10..]
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
             }
             if t.contains("inet6 addr:") && t.contains("Scope:Global") {
                 if let Some(p) = t.find("inet6 addr:") {
@@ -361,7 +371,9 @@ fn read_cellular(at: &AtClient) -> CellularInfo {
         active_bands: Vec::new(),
         net_type: nv_get("network_type").unwrap_or_else(|| "LTE".into()),
         roaming: false,
-        data_enabled: nv_get("ppp_status").map(|s| s == "ppp_connected").unwrap_or(false),
+        data_enabled: nv_get("ppp_status")
+            .map(|s| s == "ppp_connected")
+            .unwrap_or(false),
         flight_mode: false,
         apn: String::new(),
         dns_servers: read_dns_servers(),
@@ -441,7 +453,10 @@ fn read_cellular(at: &AtClient) -> CellularInfo {
         }
     }
 
-    if !cell.plmn.is_empty() && imsi.len() >= 5 && !imsi.starts_with(&cell.plmn[..5.min(cell.plmn.len())]) {
+    if !cell.plmn.is_empty()
+        && imsi.len() >= 5
+        && !imsi.starts_with(&cell.plmn[..5.min(cell.plmn.len())])
+    {
         cell.roaming = true;
     }
     cell.operator_name = plmn_display_name(&cell.plmn, &cell.operator_name);
@@ -504,7 +519,7 @@ pub fn parse_cops_list(body: &str) -> Vec<OperatorEntry> {
         .to_string();
         let act_name = match act {
             7 => "4G LTE",
-            11 | 12 | 13 => "5G NR",
+            11..=13 => "5G NR",
             2 | 4 | 5 | 6 => "3G",
             _ => "2G",
         }
@@ -523,7 +538,12 @@ pub fn parse_cops_list(body: &str) -> Vec<OperatorEntry> {
     out
 }
 
-pub fn select_operator(at: &AtClient, mode: &str, plmn: Option<&str>, act: u8) -> Result<String, String> {
+pub fn select_operator(
+    at: &AtClient,
+    mode: &str,
+    plmn: Option<&str>,
+    act: u8,
+) -> Result<String, String> {
     let sess = at.session()?;
     let cmd = if mode.eq_ignore_ascii_case("auto") {
         "AT+COPS=0".to_string()
@@ -572,7 +592,11 @@ pub fn set_lte_bands(at: &AtClient, bands: &[u8], apply_now: bool) -> Result<Str
 }
 
 pub fn set_data_enabled(at: &AtClient, enabled: bool) -> Result<String, String> {
-    let cmd = if enabled { "AT+CGACT=1,1" } else { "AT+CGACT=0,1" };
+    let cmd = if enabled {
+        "AT+CGACT=1,1"
+    } else {
+        "AT+CGACT=0,1"
+    };
     at.exec(cmd, 8000)
 }
 
@@ -633,6 +657,9 @@ mod tests {
     #[test]
     fn decode_band_mask_bits() {
         assert_eq!(decode_band_mask("5,0,0,0,0,0,0,0,0"), vec![1, 3]);
-        assert_eq!(decode_band_mask("149,0,0,0,224,1,0,0,0"), vec![1, 3, 5, 8, 38, 39, 40, 41]);
+        assert_eq!(
+            decode_band_mask("149,0,0,0,224,1,0,0,0"),
+            vec![1, 3, 5, 8, 38, 39, 40, 41]
+        );
     }
 }
