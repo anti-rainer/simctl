@@ -10,7 +10,7 @@ Single-device management console for **24 MB RAM ZTE U10S / F32 Pro (`ZX297520V3
 
 - **eSIM (GSMA SGP.22 LPA)**: chip info (EID, NVRAM, firmware), zero-reboot hot switching (`SW=91XX` STK Refresh), batch notification reporting with retry, force-remove, and live HTTPS SM-DP+ download.
 - **Cellular**: operator/PLMN, band lock, APN, DNS, `AT+COPS=?` scanning, flight/data switches, live traffic counters.
-- **Pure-Software VoLTE + VoWiFi (`ims-engine/`)**: user-space cellular VoLTE SMS over `cid=2` `wan2` IPv6 with `SOCK_RAW IPPROTO_ESP` IPsec, plus VoWiFi IKEv2/EAP-AKA fallback. Carrier profiles come from the `anti-rainer/ios-carrier-profiles` repository (accelerator-first download, cached, HTTP `Date` clock calibration on RTC-less devices); the control center switches modes with capsule buttons and never asks for ePDG/APN. E911 capability is gated on the matched carrier bundle (AT&T shows the button; non-North-American or generic profiles do not) with the TS.43/websheet session flow planned next. Incoming calls are logged to `--call-log` and answered with `486 Busy Here` (no audio path on these devices).
+- **Pure-Software VoLTE + VoWiFi (`ims-engine/`)**: user-space cellular VoLTE SMS over `cid=2` `wan2` IPv6 with `SOCK_RAW IPPROTO_ESP` IPsec, plus VoWiFi IKEv2/EAP-AKA fallback. Carrier profiles come from the `anti-rainer/ios-carrier-profiles` repository (accelerator-first download, cached, HTTP `Date` clock calibration on RTC-less devices); the control center switches modes with capsule buttons and never asks for ePDG/APN. E911 is fully wired for AT&T-group NSDS carriers: clicking the carrier-gated E911 button runs the two-round EAP-AKA staging exchange against the carrier, resolves the emergency-address status, and when an address page is required serves the carrier page through a same-origin relay with injected JS controller bridge, then rechecks automatically; the relay honours the panel default upstream proxy when the local network is refused by the carrier. Incoming calls are logged to `--call-log` and answered with `486 Busy Here` (no audio path on these devices).
 - **Device mode**: flight mode and cellular data choices are persisted to `simctl_device.json`, re-applied at boot, and `auto` IMS mode resolves to VoWiFi while flight mode is on.
 - **SMS Center**: conversation threads, unread counts, search, soft delete/clear, OTP one-click copy, IMS-first or modem `AT+CMGS` sending (GSM-7 / UCS-2), stock `zte_mifi` hot re-init (`0x1009`).
 - **Call Center**: missed/rejected/answered/dialed call log from the IMS engine with delete/clear and jump-to-SMS.
@@ -78,6 +78,8 @@ cargo run -- --demo --listen 127.0.0.1:9090
 - [`src/notify.rs`](src/notify.rs) — Notification channels, proxy routing, delivery status
 - [`src/carrier.rs`](src/carrier.rs) — Carrier repository (accelerator-first download, selector/bundle resolution, cache, clock calibration)
 - [`src/e911.rs`](src/e911.rs) — E911/entitlement capability gating (matched-carrier button visibility)
+- [`src/e911/nsds.rs`](src/e911/nsds.rs) — AT&T/GCI NSDS two-round EAP-AKA address query and page token fetch
+- [`src/e911/portal.rs`](src/e911/portal.rs) — same-origin carrier address page relay and JS controller bridge
 - [`src/device_state.rs`](src/device_state.rs) — Persisted flight/data mode and auto→VoWiFi choice
 - [`src/ims.rs`](src/ims.rs) — `u10s-ims` lifecycle with resolved MCC/MNC/APN/ePDG injection
 - [`src/wifi.rs`](src/wifi.rs) — Wi-Fi 6 AP and `wlan0-vxd` repeater (with F32 Pro fixes)

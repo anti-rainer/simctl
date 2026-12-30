@@ -4,7 +4,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -89,6 +89,19 @@ pub fn router(state: AppState) -> Router {
             post(ims_carrier_refresh_handler),
         )
         .route("/api/ims/e911", get(ims_e911_handler))
+        .route("/api/ims/e911/check", post(ims_e911_check_handler))
+        .route(
+            "/api/ims/e911/portal",
+            get(e911::portal::portal_page_handler),
+        )
+        .route(
+            "/api/ims/e911/portal/{*path}",
+            any(e911::portal::portal_relay_handler),
+        )
+        .route(
+            "/softphone/{*path}",
+            any(e911::portal::portal_relay_handler),
+        )
         .route(
             "/api/notify",
             get(notify_get_handler).post(notify_set_handler),
@@ -943,6 +956,53 @@ async fn ims_e911_handler(State(st): State<AppState>) -> impl IntoResponse {
         e911::capability(carrier::load_resolution(&st.cfg).as_ref())
     };
     Json(json!({ "ok": true, "e911": capability }))
+}
+
+#[derive(Deserialize)]
+struct E911CheckReq {
+    #[serde(default)]
+    purpose: String,
+}
+
+async fn ims_e911_check_handler(
+    State(st): State<AppState>,
+    Json(req): Json<E911CheckReq>,
+) -> impl IntoResponse {
+    if st.cfg.demo {
+        return err_resp("演示模式不支持 E911 地址查询");
+    }
+    let Some(carrier_res) = carrier::load_resolution(&st.cfg) else {
+        return err_resp("未匹配到运营商配置");
+    };
+    let capability = e911::capability(Some(&carrier_res));
+    if !capability.available {
+        return err_resp(if capability.reason.is_empty() {
+            "当前运营商不支持 E911 地址登记".to_string()
+        } else {
+            capability.reason
+        });
+    }
+    if capability.provider != "att-entitlement" {
+        return err_resp(format!(
+            "暂不支持该运营商的 E911 协议: {}",
+            capability.provider
+        ));
+    }
+    let at = st.at.clone();
+    let cfg = st.cfg.clone();
+    let identity =
+        match tokio::task::spawn_blocking(move || carrier::read_identity(&at, &cfg)).await {
+            Ok(v) => v,
+            Err(e) => return err_resp(format!("读取 SIM 身份失败: {}", e)),
+        };
+    let purpose = e911::nsds::Purpose::parse(&req.purpose);
+    match e911::nsds::check(&st.cfg, st.at.clone(), &carrier_res, &identity, purpose).await {
+        Ok(result) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "result": result })),
+        ),
+        Err(e) => err_resp(e),
+    }
 }
 
 async fn ims_carrier_get_handler(State(st): State<AppState>) -> impl IntoResponse {

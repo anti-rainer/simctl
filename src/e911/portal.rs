@@ -1,0 +1,465 @@
+//! Same-origin carrier E911 portal proxy.
+//!
+//! NSDS returns the carrier's address page URL plus an opaque `server-data`
+//! form body. That body must be POSTed byte-for-byte, which a browser form
+//! cannot do (it percent-encodes the value a second time), and the carrier page
+//! reports completion by calling JavaScript controller objects that only exist
+//! in a native WebView. This module relays the page and its assets through the
+//! panel origin, injects those controller objects, and forwards the page's own
+//! API requests back to the carrier, so the operator can register the address
+//! inside the E911 dialog.
+
+use std::sync::{LazyLock, Mutex};
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::response::{Html, IntoResponse, Response};
+use axum::Json;
+use serde_json::json;
+
+use crate::config::AppState;
+use crate::http_client::{self, ParsedUrl};
+use crate::proxy;
+
+const RELAY_PREFIX: &str = "/api/ims/e911/portal/";
+const BROWSER_UA: &str = "Mozilla/5.0 (Linux; Android 14; ZTE F32 Pro) AppleWebKit/537.36 \
+(KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
+
+#[derive(Clone, Debug, Default)]
+struct PortalSession {
+    url: String,
+    data: String,
+    cookies: Vec<String>,
+}
+
+static PORTAL: LazyLock<Mutex<Option<PortalSession>>> = LazyLock::new(|| Mutex::new(None));
+
+/// Remember the latest address page the carrier handed out.
+pub fn remember_websheet(url: &str, data: &str) {
+    let mut guard = PORTAL.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(PortalSession {
+        url: url.trim().to_string(),
+        data: data.to_string(),
+        cookies: Vec::new(),
+    });
+}
+
+fn snapshot() -> Option<PortalSession> {
+    PORTAL.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn remember_cookies(headers: &[(String, String)]) {
+    let mut guard = PORTAL.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(session) = guard.as_mut() else {
+        return;
+    };
+    for (name, value) in headers {
+        if !name.eq_ignore_ascii_case("set-cookie") {
+            continue;
+        }
+        let pair = value.split(';').next().unwrap_or("").trim().to_string();
+        if pair.is_empty() {
+            continue;
+        }
+        let key = pair.split('=').next().unwrap_or("").trim().to_string();
+        session
+            .cookies
+            .retain(|held| held.split('=').next().unwrap_or("").trim() != key);
+        session.cookies.push(pair);
+    }
+}
+
+fn origin_of(url: &str) -> Result<String, String> {
+    let parsed = ParsedUrl::parse(url)?;
+    if !parsed.https {
+        return Err("地址页面必须是 https".into());
+    }
+    if parsed.port == 443 {
+        Ok(format!("https://{}", parsed.host))
+    } else {
+        Ok(format!("https://{}:{}", parsed.host, parsed.port))
+    }
+}
+
+fn bridge_script() -> &'static str {
+    r#"<script>
+(function () {
+  "use strict";
+  function report(name) {
+    try { parent.postMessage({ source: "simctl-e911", event: name }, "*"); } catch (_) {}
+  }
+  function safeStorage() {
+    var data = {};
+    return {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+      setItem: function (k, v) { data[k] = String(v); },
+      removeItem: function (k) { delete data[k]; },
+      clear: function () { data = {}; },
+      key: function (i) { return Object.keys(data)[i] || null; },
+      get length() { return Object.keys(data).length; }
+    };
+  }
+  try { document.cookie; } catch (_) {
+    try {
+      Object.defineProperty(document, "cookie", {
+        configurable: true,
+        get: function () { return ""; },
+        set: function () {}
+      });
+    } catch (_) {}
+  }
+  ["localStorage", "sessionStorage"].forEach(function (name) {
+    var denied = false;
+    try { void window[name].getItem("__simctl__"); } catch (_) { denied = true; }
+    if (denied) {
+      try {
+        Object.defineProperty(window, name, {
+          configurable: true,
+          get: function () { return safeStorage(); }
+        });
+      } catch (_) {}
+    }
+  });
+  var methods = [
+    "entitlementChanged",
+    "dismissFlow",
+    "cancelButtonClicked",
+    "cancelButtonPressed",
+    "phoneServicesAccountStatusChanged",
+    "CloseWebView",
+    "closeWebView",
+    "onCloseWebView",
+    "workflowCompleted",
+    "workflowAbandoned"
+  ];
+  var controllers = [
+    "VoWiFiWebServiceFlow",
+    "WiFiCallingWebViewController",
+    "NsdsWebSheetController",
+    "GooglePlayServicesWebViewController"
+  ];
+  controllers.forEach(function (name) {
+    var controller = {};
+    methods.forEach(function (method) {
+      controller[method] = function (arg) {
+        report(name + "." + method);
+        if (method === "dismissFlow" || method === "closeWebView" || method === "CloseWebView" || method === "onCloseWebView") {
+          try { window.close(); } catch (_) {}
+        }
+        return arg;
+      };
+    });
+    try {
+      Object.defineProperty(window, name, { configurable: true, value: controller });
+    } catch (_) {
+      try { window[name] = controller; } catch (_) {}
+    }
+  });
+})();
+</script>"#
+}
+
+/// Rewrite root-relative `href`/`src`/`action` attributes so the page's own
+/// assets and API requests come back through this relay. Protocol-relative
+/// (`//host/...`) URLs keep pointing at the carrier's CDN.
+fn rewrite_root_relative(html: &str) -> String {
+    let mut out = html.to_string();
+    for attr in ["href", "src", "action", "data-src"] {
+        let marker = format!("{}=\"/", attr);
+        let mut result = String::with_capacity(out.len() + 256);
+        let mut rest = out.as_str();
+        while let Some(pos) = rest.find(&marker) {
+            let cut = pos + marker.len();
+            result.push_str(&rest[..cut]);
+            let after = &rest[cut..];
+            if !after.starts_with('/') && !after.starts_with(RELAY_PREFIX.trim_start_matches('/')) {
+                result.push_str(RELAY_PREFIX.trim_start_matches('/'));
+            }
+            rest = after;
+        }
+        result.push_str(rest);
+        out = result;
+    }
+    out
+}
+
+fn inject_bridge(html: &str) -> String {
+    let script = bridge_script();
+    if let Some(pos) = html.find("<head") {
+        let after_tag = html[pos..].find('>').map(|i| pos + i + 1);
+        if let Some(tag_end) = after_tag {
+            let mut out = String::with_capacity(html.len() + script.len());
+            out.push_str(&html[..tag_end]);
+            out.push_str(script);
+            out.push_str(&html[tag_end..]);
+            return out;
+        }
+    }
+    format!("{}{}", script, html)
+}
+
+fn browser_headers(session: &PortalSession, extra: &[(&str, &str)]) -> Vec<(String, String)> {
+    let origin = origin_of(&session.url).unwrap_or_default();
+    let mut headers: Vec<(String, String)> = vec![
+        ("User-Agent".into(), BROWSER_UA.into()),
+        (
+            "Accept".into(),
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".into(),
+        ),
+    ];
+    if !origin.is_empty() {
+        headers.push(("Origin".into(), origin));
+        headers.push(("Referer".into(), session.url.clone()));
+    }
+    if !session.cookies.is_empty() {
+        headers.push(("Cookie".into(), session.cookies.join("; ")));
+    }
+    for (name, value) in extra {
+        headers.retain(|(held, _)| !held.eq_ignore_ascii_case(name));
+        headers.push(((*name).to_string(), (*value).to_string()));
+    }
+    headers
+}
+
+fn header_pairs(headers: &[(String, String)]) -> Vec<(&str, &str)> {
+    headers
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect()
+}
+
+fn default_proxy(st: &AppState) -> Option<proxy::ProxyEntry> {
+    let config = proxy::load_config(&st.cfg);
+    proxy::resolve_for_notification(&config, "")
+}
+
+/// Serve the carrier's address page from our origin with the JS bridge.
+pub async fn portal_page_handler(State(st): State<AppState>) -> Response {
+    let Some(session) = snapshot() else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "尚无 E911 地址页面，请先重新检查" })),
+        )
+            .into_response();
+    };
+    let headers = browser_headers(
+        &session,
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+    );
+    let header_refs = header_pairs(&headers);
+    let proxy_entry = default_proxy(&st);
+    let response = match http_client::request_raw(
+        "POST",
+        &session.url,
+        &header_refs,
+        Some(session.data.as_bytes()),
+        proxy_entry.as_ref(),
+        false,
+    )
+    .await
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Html(format!(
+                    "<!doctype html><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;padding:16px\">地址页面加载失败：{}</body>",
+                    html_escape(&e)
+                )),
+            )
+                .into_response();
+        }
+    };
+    remember_cookies(&response.headers);
+    if !(200..300).contains(&response.status) {
+        return (
+            StatusCode::BAD_GATEWAY,
+            Html(format!(
+                "<!doctype html><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;padding:16px\">运营商返回 HTTP {}（当前网络无法访问运营商地址页面时，请在代理中心配置上游代理后重试）</body>",
+                response.status
+            )),
+        )
+            .into_response();
+    }
+    let body = String::from_utf8_lossy(&response.body);
+    let rewritten = rewrite_root_relative(&body);
+    let html = inject_bridge(&rewritten);
+    let mut resp = Html(html).into_response();
+    if let Ok(v) = axum::http::HeaderValue::from_str("text/html; charset=utf-8") {
+        resp.headers_mut()
+            .insert(axum::http::header::CONTENT_TYPE, v);
+    }
+    resp
+}
+
+fn html_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn cors_headers(response: &mut Response) {
+    let headers = response.headers_mut();
+    headers.insert(
+        axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        axum::http::HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        axum::http::header::ACCESS_CONTROL_ALLOW_METHODS,
+        axum::http::HeaderValue::from_static("GET, POST, HEAD, OPTIONS"),
+    );
+    headers.insert(
+        axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS,
+        axum::http::HeaderValue::from_static("content-type, accept, x-requested-with"),
+    );
+}
+
+/// Relay one request from the proxied carrier page back to the carrier.
+pub async fn portal_relay_handler(
+    State(st): State<AppState>,
+    uri: Uri,
+    method: Method,
+    incoming: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if method == Method::OPTIONS {
+        let mut resp = StatusCode::NO_CONTENT.into_response();
+        cors_headers(&mut resp);
+        return resp;
+    }
+    let Some(session) = snapshot() else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "尚无 E911 地址页面" })),
+        )
+            .into_response();
+    };
+    let path = uri.path();
+    let upstream_path = if let Some(rest) = path.strip_prefix(RELAY_PREFIX) {
+        rest.to_string()
+    } else if let Some(rest) = path.strip_prefix("/softphone/") {
+        format!("softphone/{}", rest)
+    } else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if upstream_path.is_empty() || upstream_path.contains("..") || upstream_path.contains("://") {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let Ok(origin) = origin_of(&session.url) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let upstream_url = match uri.query() {
+        Some(query) => format!("{}/{}?{}", origin, upstream_path, query),
+        None => format!("{}/{}", origin, upstream_path),
+    };
+    let mut extras: Vec<(&str, &str)> = Vec::new();
+    let content_type = incoming
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok());
+    let accept = incoming
+        .get(axum::http::header::ACCEPT)
+        .and_then(|v| v.to_str().ok());
+    let xrw = incoming
+        .get("x-requested-with")
+        .and_then(|v| v.to_str().ok());
+    if let Some(value) = content_type {
+        extras.push(("Content-Type", value));
+    }
+    if let Some(value) = accept {
+        extras.push(("Accept", value));
+    }
+    if let Some(value) = xrw {
+        extras.push(("X-Requested-With", value));
+    }
+    let headers = browser_headers(&session, &extras);
+    let header_refs = header_pairs(&headers);
+    let body_opt = if matches!(method, Method::GET | Method::HEAD) || body.is_empty() {
+        None
+    } else {
+        Some(body.as_ref())
+    };
+    let proxy_entry = default_proxy(&st);
+    let response = match http_client::request_raw(
+        method.as_str(),
+        &upstream_url,
+        &header_refs,
+        body_opt,
+        proxy_entry.as_ref(),
+        false,
+    )
+    .await
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "ok": false, "error": e })),
+            )
+                .into_response();
+        }
+    };
+    remember_cookies(&response.headers);
+    let mut builder = Response::builder().status(response.status);
+    if let Some(ctype) = response.header("content-type") {
+        builder = builder.header("content-type", ctype);
+    }
+    if let Some(cache) = response.header("cache-control") {
+        builder = builder.header("cache-control", cache);
+    }
+    if let Some(location) = response.header("location") {
+        let rewritten = rewrite_location(location, &origin);
+        builder = builder.header("location", rewritten.as_str());
+    }
+    for (name, value) in &response.headers {
+        if name.eq_ignore_ascii_case("set-cookie") {
+            builder = builder.header("set-cookie", value);
+        }
+    }
+    let mut resp = match builder.body(axum::body::Body::from(response.body)) {
+        Ok(resp) => resp,
+        Err(_) => return StatusCode::BAD_GATEWAY.into_response(),
+    };
+    cors_headers(&mut resp);
+    resp
+}
+
+fn rewrite_location(location: &str, origin: &str) -> String {
+    let trimmed = location.trim();
+    if let Some(rest) = trimmed.strip_prefix(origin) {
+        let path = rest.trim_start_matches('/');
+        return format!("{}{}", RELAY_PREFIX, path);
+    }
+    if let Some(rest) = trimmed.strip_prefix('/') {
+        if !rest.starts_with('/') {
+            return format!("{}{}", RELAY_PREFIX, rest);
+        }
+    }
+    trimmed.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_relative_assets_go_through_the_relay_but_cdn_urls_do_not() {
+        let html = r#"<base href="/softphone/"><script src="/J5mJW/x.js"></script><link href="//www.att.com/a.css"><a href="help.html">"#;
+        let out = rewrite_root_relative(html);
+        assert!(out.contains("href=\"/api/ims/e911/portal/softphone/\""));
+        assert!(out.contains("src=\"/api/ims/e911/portal/J5mJW/x.js\""));
+        assert!(out.contains("href=\"//www.att.com/a.css\""));
+        assert!(out.contains("href=\"help.html\""));
+    }
+
+    #[test]
+    fn bridge_is_injected_before_the_carrier_scripts() {
+        let html =
+            "<html><head><script>var SoftPhoneToken = \"x\";</script></head><body></body></html>";
+        let out = inject_bridge(html);
+        let bridge = out.find("simctl-e911").expect("bridge marker");
+        let carrier = out.find("SoftPhoneToken").expect("carrier script");
+        assert!(bridge < carrier);
+    }
+}

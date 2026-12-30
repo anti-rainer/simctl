@@ -17,7 +17,7 @@ use tokio_rustls::TlsConnector;
 
 use crate::proxy::{self, ProxyEntry};
 
-const MAX_RESPONSE_BYTES: usize = 128 * 1024;
+const MAX_RESPONSE_BYTES: usize = 640 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(12);
 
 #[derive(Debug, Clone)]
@@ -47,6 +47,180 @@ pub async fn post_json(
     .await
 }
 
+pub struct RawResponse {
+    pub status: u16,
+    pub status_line: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+    pub date: Option<String>,
+}
+
+impl RawResponse {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+pub enum HttpStream {
+    Plain(tokio::net::TcpStream),
+    Tls(Box<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>),
+}
+
+pub struct PersistentHttp {
+    stream: HttpStream,
+}
+
+impl PersistentHttp {
+    pub async fn open(
+        parsed: &ParsedUrl,
+        proxy_entry: Option<&ProxyEntry>,
+        allow_invalid_certs: bool,
+    ) -> Result<Self, String> {
+        let stream = tokio::time::timeout(
+            IO_TIMEOUT,
+            proxy::connect_tcp(&parsed.host, parsed.port, proxy_entry),
+        )
+        .await
+        .map_err(|_| format!("连接 {}:{} 超时", parsed.host, parsed.port))?
+        .map_err(|e| format!("直连 {}:{} 失败: {}", parsed.host, parsed.port, e))?;
+        if parsed.https {
+            let tls_cfg = build_tls_config(allow_invalid_certs)?;
+            let connector = TlsConnector::from(Arc::new(tls_cfg));
+            let sni = ServerName::try_from(parsed.host.clone())
+                .map_err(|_| format!("无效的 TLS 主机名: {}", parsed.host))?;
+            let tls = tokio::time::timeout(IO_TIMEOUT, connector.connect(sni, stream))
+                .await
+                .map_err(|_| "TLS 握手超时".to_string())?
+                .map_err(|e| format!("TLS 握手失败: {}", e))?;
+            Ok(Self {
+                stream: HttpStream::Tls(Box::new(tls)),
+            })
+        } else {
+            Ok(Self {
+                stream: HttpStream::Plain(stream),
+            })
+        }
+    }
+
+    pub async fn send(
+        &mut self,
+        method: &str,
+        parsed: &ParsedUrl,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+    ) -> Result<RawResponse, String> {
+        let has_header = |name: &str| headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(name));
+        let mut request = format!(
+            "{} {} HTTP/1.1\r\nHost: {}\r\n",
+            method,
+            parsed.path,
+            parsed.host_header()
+        );
+        if !has_header("user-agent") {
+            request.push_str("User-Agent: simctl/1\r\n");
+        }
+        if !has_header("accept") {
+            request.push_str("Accept: */*\r\n");
+        }
+        if !has_header("connection") {
+            request.push_str("Connection: close\r\n");
+        }
+        for (k, v) in headers {
+            if k.eq_ignore_ascii_case("host") {
+                continue;
+            }
+            request.push_str(k);
+            request.push_str(": ");
+            request.push_str(v);
+            request.push_str("\r\n");
+        }
+        let body_len = body.map(|b| b.len()).unwrap_or(0);
+        if body.is_some() {
+            request.push_str(&format!("Content-Length: {}\r\n", body_len));
+        }
+        request.push_str("\r\n");
+        let mut wire = request.into_bytes();
+        if let Some(b) = body {
+            wire.extend_from_slice(b);
+        }
+        let mut resp = Vec::new();
+        match &mut self.stream {
+            HttpStream::Tls(tls) => {
+                tokio::time::timeout(IO_TIMEOUT, tls.write_all(&wire))
+                    .await
+                    .map_err(|_| "发送请求超时".to_string())?
+                    .map_err(|e| format!("发送请求失败: {}", e))?;
+                read_response(tls, &mut resp).await?;
+            }
+            HttpStream::Plain(stream) => {
+                tokio::time::timeout(IO_TIMEOUT, stream.write_all(&wire))
+                    .await
+                    .map_err(|_| "发送请求超时".to_string())?
+                    .map_err(|e| format!("发送请求失败: {}", e))?;
+                read_response(stream, &mut resp).await?;
+            }
+        }
+        parse_response(&resp)
+    }
+}
+
+fn parse_response(resp: &[u8]) -> Result<RawResponse, String> {
+    let split = resp
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| "HTTP 响应头不完整".to_string())?;
+    let head = String::from_utf8_lossy(&resp[..split]).to_string();
+    let raw_body = &resp[split + 4..];
+    let mut lines = head.lines();
+    let status_line = lines.next().unwrap_or("").trim().to_string();
+    let status = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+        .ok_or_else(|| format!("HTTP 响应状态行无效: {}", status_line))?;
+    let mut header_list = Vec::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            header_list.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    let chunked = header_list.iter().any(|(k, v)| {
+        k.eq_ignore_ascii_case("transfer-encoding") && v.to_ascii_lowercase().contains("chunked")
+    });
+    let date = header_list
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("date"))
+        .map(|(_, v)| v.clone());
+    let body = if chunked {
+        decode_chunked(raw_body)
+    } else {
+        raw_body.to_vec()
+    };
+    Ok(RawResponse {
+        status,
+        status_line,
+        headers: header_list,
+        body,
+        date,
+    })
+}
+
+pub async fn request_raw(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    proxy_entry: Option<&ProxyEntry>,
+    allow_invalid_certs: bool,
+) -> Result<RawResponse, String> {
+    let parsed = ParsedUrl::parse(url)?;
+    let mut conn = PersistentHttp::open(&parsed, proxy_entry, allow_invalid_certs).await?;
+    conn.send(method, &parsed, headers, body).await
+}
+
 pub async fn request(
     method: &str,
     url: &str,
@@ -55,95 +229,12 @@ pub async fn request(
     proxy_entry: Option<&ProxyEntry>,
     allow_invalid_certs: bool,
 ) -> Result<HttpResult, String> {
-    let parsed = ParsedUrl::parse(url)?;
-    let mut stream = tokio::time::timeout(
-        IO_TIMEOUT,
-        proxy::connect_tcp(&parsed.host, parsed.port, proxy_entry),
-    )
-    .await
-    .map_err(|_| format!("连接 {}:{} 超时", parsed.host, parsed.port))?
-    .map_err(|e| e.to_string())?;
-
-    let mut request = format!(
-        "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: simctl/1\r\nAccept: */*\r\nConnection: close\r\n",
-        method,
-        parsed.path,
-        parsed.host_header()
-    );
-    for (k, v) in headers {
-        if k.eq_ignore_ascii_case("host") || k.eq_ignore_ascii_case("connection") {
-            continue;
-        }
-        request.push_str(k);
-        request.push_str(": ");
-        request.push_str(v);
-        request.push_str("\r\n");
-    }
-    let body_len = body.map(|b| b.len()).unwrap_or(0);
-    if body.is_some() {
-        request.push_str(&format!("Content-Length: {}\r\n", body_len));
-    }
-    request.push_str("\r\n");
-    let mut wire = request.into_bytes();
-    if let Some(b) = body {
-        wire.extend_from_slice(b);
-    }
-
-    let mut resp = Vec::new();
-    if parsed.https {
-        let tls_cfg = build_tls_config(allow_invalid_certs)?;
-        let connector = TlsConnector::from(Arc::new(tls_cfg));
-        let sni = ServerName::try_from(parsed.host.clone())
-            .map_err(|_| format!("无效的 TLS 主机名: {}", parsed.host))?;
-        let mut tls = tokio::time::timeout(IO_TIMEOUT, connector.connect(sni, stream))
-            .await
-            .map_err(|_| "TLS 握手超时".to_string())?
-            .map_err(|e| format!("TLS 握手失败: {}", e))?;
-        tokio::time::timeout(IO_TIMEOUT, tls.write_all(&wire))
-            .await
-            .map_err(|_| "发送请求超时".to_string())?
-            .map_err(|e| format!("发送请求失败: {}", e))?;
-        read_response(&mut tls, &mut resp).await?;
-    } else {
-        tokio::time::timeout(IO_TIMEOUT, stream.write_all(&wire))
-            .await
-            .map_err(|_| "发送请求超时".to_string())?
-            .map_err(|e| format!("发送请求失败: {}", e))?;
-        read_response(&mut stream, &mut resp).await?;
-    }
-
-    let text = String::from_utf8_lossy(&resp);
-    let (head, raw_body) = text
-        .split_once("\r\n\r\n")
-        .map_or(("", ""), |(head, body)| (head, body));
-    let status_line = head.lines().next().unwrap_or("").trim().to_string();
-    let status = status_line
-        .split_whitespace()
-        .nth(1)
-        .and_then(|s| s.parse::<u16>().ok())
-        .ok_or_else(|| format!("HTTP 响应状态行无效: {}", status_line))?;
-    let chunked = head.lines().any(|line| {
-        let lower = line.to_ascii_lowercase();
-        lower.starts_with("transfer-encoding:") && lower.contains("chunked")
-    });
-    let date = head.lines().find_map(|line| {
-        let lower = line.to_ascii_lowercase();
-        if lower.starts_with("date:") {
-            Some(line[5..].trim().to_string())
-        } else {
-            None
-        }
-    });
-    let body = if chunked {
-        String::from_utf8_lossy(&decode_chunked(raw_body.as_bytes())).to_string()
-    } else {
-        raw_body.to_string()
-    };
+    let raw = request_raw(method, url, headers, body, proxy_entry, allow_invalid_certs).await?;
     Ok(HttpResult {
-        status,
-        status_line,
-        body,
-        date,
+        status: raw.status,
+        status_line: raw.status_line,
+        body: String::from_utf8_lossy(&raw.body).to_string(),
+        date: raw.date,
     })
 }
 

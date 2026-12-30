@@ -9,6 +9,9 @@ use serde::Serialize;
 
 use crate::carrier::CarrierResolution;
 
+pub mod nsds;
+pub mod portal;
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capability {

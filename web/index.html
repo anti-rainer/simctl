@@ -511,7 +511,18 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
           <div class="kv"><span>授权服务器</span><span class="mono" id="e911Url">--</span></div>
           <div class="kv"><span>协议</span><span class="mono" id="e911Protocol">--</span></div>
           <div class="kpi-sub" id="e911Reason"></div>
-          <div class="actions" style="margin-top:10px"><button class="btn primary" onclick="loadE911()">刷新状态</button></div>
+          <div class="kv"><span>地址状态</span><strong id="e911AddrState">--</strong></div>
+          <div class="kv"><span>地址编号</span><span class="mono" id="e911AddrId">--</span></div>
+          <div class="kv"><span>过期时间</span><span class="mono" id="e911Expires">--</span></div>
+          <div class="kv"><span>MSISDN</span><span class="mono" id="e911Msisdn">--</span></div>
+          <div class="kpi-sub" id="e911CheckMsg"></div>
+          <div class="actions" style="margin-top:10px">
+            <button class="btn primary" id="btnE911Open" style="display:none" onclick="openE911Portal()">配置 E911 地址</button>
+            <button class="btn" id="btnE911Recheck" onclick="runE911Check('address_recheck')">重新检查</button>
+          </div>
+          <div id="e911PortalWrap" style="display:none;margin-top:10px">
+            <iframe id="e911Frame" sandbox="allow-scripts allow-forms allow-same-origin allow-popups" style="width:100%;height:62vh;border:0;background:#fff;border-radius:6px"></iframe>
+          </div>
         </div>
       </div>
 
@@ -1208,7 +1219,70 @@ function renderE911(cap){
   $('e911Protocol').textContent = cap.protocol || '--';
   $('e911Reason').textContent = cap.reason || '';
 }
-function openE911(){ $('e911Modal').style.display='flex'; loadE911(); }
+let e911Result = null;
+function e911ActionLabel(action){
+  return {
+    websheet:'待登记地址',
+    confirmed:'已登记',
+    not_required:'无需登记',
+    allow_activation:'已授权',
+    denied:'被拒绝'
+  }[action] || action || '--';
+}
+function renderE911Result(res){
+  e911Result = res || null;
+  const openBtn = $('btnE911Open');
+  if(!$('e911AddrState')) return;
+  if(!res){
+    $('e911AddrState').textContent='--'; $('e911AddrId').textContent='--';
+    $('e911Expires').textContent='--'; $('e911Msisdn').textContent='--';
+    $('e911CheckMsg').textContent='';
+    if(openBtn) openBtn.style.display='none';
+    $('e911PortalWrap').style.display='none';
+    return;
+  }
+  $('e911AddrState').textContent = e911ActionLabel(res.action);
+  $('e911AddrId').textContent = res.addressId || '--';
+  $('e911Expires').textContent = res.expiresAt || '--';
+  $('e911Msisdn').textContent = res.msisdn ? maskStr(res.msisdn, 4) : '--';
+  $('e911CheckMsg').textContent = res.message || '';
+  if(openBtn) openBtn.style.display = (res.websheet && res.websheet.url) ? '' : 'none';
+  if(res.action === 'confirmed' || res.action === 'not_required'){
+    $('e911PortalWrap').style.display = 'none';
+  }
+}
+function openE911Portal(){
+  const ws = e911Result && e911Result.websheet;
+  if(!ws || !ws.url) return;
+  $('e911PortalWrap').style.display = 'block';
+  $('e911Frame').src = '/api/ims/e911/portal?t=' + Date.now();
+}
+window.addEventListener('message', function(ev){
+  const data = ev && ev.data;
+  if(!data || data.source !== 'simctl-e911') return;
+  setTimeout(function(){ runE911Check('address_recheck'); }, 900);
+});
+async function runE911Check(purpose){
+  const recheck = $('btnE911Recheck');
+  const openBtn = $('btnE911Open');
+  if(recheck){ recheck.disabled = true; recheck.textContent = '检查中'; }
+  if(openBtn) openBtn.style.display = 'none';
+  $('e911CheckMsg').textContent = '正在向运营商查询...';
+  try{
+    const d = await api('/api/ims/e911/check', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({purpose: purpose || 'address_update'})
+    });
+    renderE911Result(d.result);
+  }catch(e){
+    renderE911Result(null);
+    $('e911CheckMsg').textContent = e.message;
+    toast(e.message, true);
+  }finally{
+    if(recheck){ recheck.disabled = false; recheck.textContent = '重新检查'; }
+  }
+}
+function openE911(){ $('e911Modal').style.display='flex'; renderE911Result(null); loadE911(); runE911Check('address_update'); }
 function closeE911(){ $('e911Modal').style.display='none'; }
 async function loadE911(){
   try{ const d = await api('/api/ims/e911'); renderE911(d.e911); }

@@ -30,7 +30,7 @@
 - 纯 C 引擎在用户态独立激活 `cid=2`（`APN=ims`）`wan2` IPv6 专网，通过 `SOCK_RAW IPPROTO_ESP` 实现 3GPP Gm IPsec + USIM AKA 鉴权，并支持自动回退 **VoWiFi（IKEv2 + EAP-AKA + ePDG）**。
 - **运营商配置仓库**：接入 `anti-rainer/ios-carrier-profiles`，按 PLMN 读取 selector 与 carrier bundle，解析 IMS APN、ePDG 与 MNC 宽度；下载优先走 GitHub 加速域名，失败回退主站，并保留本地缓存。设备无 RTC 导致系统时间无效时，会用 HTTP `Date` 头校准时间后再建立 HTTPS 连接。
 - 控制中心以胶囊按钮切换「自动 / VoLTE / VoWiFi / 关闭」，点击即应用；ePDG、APN、PDN 不再手填或展示。
-- **E911 能力**：从运营商 bundle 读取 entitlement 服务器与 E911 标记，按 MCC 地区与协议匹配结果决定按钮显隐；仅匹配到支持 E911 的运营商（如 AT&T）时在 VoLTE/VoWiFi 页显示 E911 按钮（当前阶段提供能力与状态面板，TS.43 会话/运营商 websheet 登记为后续阶段）。
+- **E911 地址登记**：从运营商 bundle 读取 entitlement 服务器并决定按钮显隐（仅 AT&T/Cricket/FirstNet/GCI 等匹配运营商显示）。点击 E911 按钮后通过 EAP-AKA（AT+CSIM）向运营商 NSDS 服务查询线路地址状态，返回待登记时在弹窗内以同源代理加载运营商地址页面并注入控制器桥接，提交后自动重新检查并显示已登记状态；运营商地址页面被当前网络拒绝时，走「代理中心」配置的上游 HTTP/SOCKS5 代理拉取。
 - **设备模式持久化**：飞行模式/蜂窝数据选择写入 `/mnt/userdata/simctl_device.json` 并在开机后回放；`auto` 模式下飞行模式强制使用 VoWiFi，不尝试 VoLTE。
 - 长短信（UDH）自动拼接、`RP-ACK` 规范签收、网页主动发送 VoLTE/VoWiFi 短信。
 - 来电写入 `--call-log` 通话记录；设备无音频通路时自动回 `486 Busy Here` 并记录未接来电。引擎不再自带 Webhook，统一由通知中心发送。
@@ -112,6 +112,8 @@ cargo run -- --demo --listen 127.0.0.1:9090
 - [`src/notify.rs`](src/notify.rs) — 通知中心多渠道分发、代理选择与投递状态
 - [`src/carrier.rs`](src/carrier.rs) — 运营商配置仓库（加速域名下载、selector/bundle 解析、缓存与时间校准）
 - [`src/e911.rs`](src/e911.rs) — E911/entitlement 能力判定（运营商匹配与按钮显隐）
+- [`src/e911/nsds.rs`](src/e911/nsds.rs) — AT&T/GCI NSDS 两轮 EAP-AKA 地址查询与页面令牌获取
+- [`src/e911/portal.rs`](src/e911/portal.rs) — 运营商地址页面同源代理与 JS 控制器桥接
 - [`src/device_state.rs`](src/device_state.rs) — 飞行模式/蜂窝数据持久化与 auto 模式下的 VoWiFi 选择
 - [`src/ims.rs`](src/ims.rs) — `u10s-ims` VoLTE/VoWiFi 生命周期管理（注入解析后的 MCC/MNC/APN/ePDG）
 - [`src/wifi.rs`](src/wifi.rs) — Wi-Fi 6 热点与 `wlan0-vxd` 中继（含 F32 Pro 修复）
