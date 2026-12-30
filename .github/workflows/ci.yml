@@ -65,14 +65,21 @@ jobs:
         with:
           name: simctl-u10s-arm
           path: dist/*
-      - name: Publish GitHub Release
+      - name: Publish GitHub Pre-Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          # Keep exactly one pre-release: remove the previous one before publishing.
+          gh release list --limit 100 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | .tagName' |
+            while read -r old; do
+              [ -n "$old" ] && gh release delete "$old" --yes --cleanup-tag
+            done
           gh release create "${TAG}" dist/* \
             --title "SimCtl ${TAG} (ZTE U10S)" \
+            --prerelease \
             --notes "Pre-built pure soft-float ARM static binaries for 24MB-RAM ZTE U10S (\`ZX297520V3\`):
           - \`simctl-arm-musleabi\` (~1.8 MB, VmRSS ~980 KB): Rust + Axum SimAdmin-style Web App (eSIM SGP.22 cut/write, operator scan/switch, LTE band lock, APN/DNS, SMS + OTP + HTTPS forwarding, Wi-Fi 6, AT console)
           - \`u10s-ims-arm-musleabi\` (~154 KB, VmRSS ~190 KB): Pure-C dual-mode cellular VoLTE (wan2 ims PDN + user-space Gm ESP) & VoWiFi ePDG SMS engine
