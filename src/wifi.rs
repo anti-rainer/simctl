@@ -461,8 +461,41 @@ fn pid_alive(pid: u32, expected_comm: &str) -> bool {
     !matches!(state, "Z" | "X" | "x")
 }
 
-fn our_radvd_pid() -> Option<u32> {
-    read_pid(RADVD_PID_PATH).filter(|pid| pid_alive(*pid, "radvd"))
+fn our_radvd_pids() -> Vec<u32> {
+    let mut pids = Vec::new();
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return pids;
+    };
+    if let Some(pid) = read_pid(RADVD_PID_PATH) {
+        if pid_alive(pid, "radvd") {
+            pids.push(pid);
+        }
+    }
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid_text) = name.to_str() else {
+            continue;
+        };
+        if !pid_text.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid) = pid_text.parse::<u32>() else {
+            continue;
+        };
+        if pids.contains(&pid) || !pid_alive(pid, "radvd") {
+            continue;
+        }
+        let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        let cmdline = String::from_utf8_lossy(&cmdline);
+        if cmdline.contains("simctl_radvd.conf") {
+            pids.push(pid);
+        }
+    }
+    pids
+}
+
+fn our_radvd_alive() -> bool {
+    !our_radvd_pids().is_empty()
 }
 
 fn other_radvd_running() -> bool {
@@ -543,7 +576,7 @@ fn flush_ndp_proxy_entries() {
 }
 
 fn cleanup_our_radvd() {
-    if let Some(pid) = our_radvd_pid() {
+    for pid in our_radvd_pids() {
         let _ = Command::new("kill").arg(pid.to_string()).status();
     }
     let _ = fs::remove_file(RADVD_PID_PATH);
@@ -624,8 +657,8 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
     let rdnss = br0_link_local(&entries);
     let conf = radvd_config(&prefix, rdnss.as_deref());
     let current = fs::read_to_string(RADVD_CONF_PATH).unwrap_or_default();
-    let ours = our_radvd_pid();
-    if ours.is_none() || current != conf {
+    let ours = our_radvd_alive();
+    if !ours || current != conf {
         if other_radvd_running() {
             return;
         }
