@@ -9,6 +9,7 @@ mod config;
 mod demo;
 mod device_state;
 mod e911;
+mod egress;
 mod euicc;
 mod http_client;
 mod ims;
@@ -16,6 +17,7 @@ mod lan;
 mod notify;
 mod proxy;
 mod sms;
+mod subscription;
 mod system;
 mod wifi;
 

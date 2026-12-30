@@ -11,6 +11,7 @@ use crate::config::Config;
 
 static IMS_OP_LOCK: Mutex<()> = Mutex::new(());
 static LAST_RESTART_ATTEMPT: Mutex<Option<Instant>> = Mutex::new(None);
+static UDP_RELAY: Mutex<Option<crate::egress::UdpRelay>> = Mutex::new(None);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -175,6 +176,8 @@ pub fn read_status(cfg: &Config) -> ImsStatus {
 }
 
 fn stop_daemon_inner(cfg: &Config) {
+    // Dropping the relay stops its worker threads with the engine.
+    *UDP_RELAY.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let pids = find_ims_pids();
     for &pid in &pids {
         let _ = Command::new("kill").arg(pid.to_string()).status();
@@ -222,7 +225,7 @@ fn apply_inner(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus, String> {
     let effective_mode = crate::device_state::effective_ims_mode(cfg, &ims_cfg.mode);
     let mut args = vec![
         "--mode".to_string(),
-        effective_mode,
+        effective_mode.clone(),
         "--at".to_string(),
         cfg.ims_at_dev.clone(),
         "--apn".to_string(),
@@ -255,6 +258,40 @@ fn apply_inner(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus, String> {
         if !res.imsi_override.trim().is_empty() {
             args.push("--imsi".into());
             args.push(res.imsi_override.trim().into());
+        }
+    }
+
+    if effective_mode != "volte" {
+        let proxy_cfg = crate::proxy::load_config(cfg);
+        let country = carrier
+            .as_ref()
+            .map(|res| res.iso.clone())
+            .unwrap_or_default();
+        if let Some(proxy_entry) = crate::proxy::resolve_vowifi_proxy(&proxy_cfg, &country) {
+            let epdg_host = carrier
+                .as_ref()
+                .map(|res| res.epdg.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .or_else(|| {
+                    carrier.as_ref().map(|res| {
+                        format!(
+                            "epdg.epc.mnc{:0>3}.mcc{}.pub.3gppnetwork.org",
+                            res.mnc.trim(),
+                            res.mcc.trim()
+                        )
+                    })
+                })
+                .unwrap_or_default();
+            if epdg_host.is_empty() {
+                return Err("未解析到 ePDG，无法启用 VoWiFi 出站代理".into());
+            }
+            let relay = crate::egress::start_udp_relay(&proxy_entry, &epdg_host)
+                .map_err(|e| format!("VoWiFi 出站代理 {} 不可用: {}", proxy_entry.id, e))?;
+            args.push("--ike-relay".into());
+            args.push(format!("127.0.0.1:{}", relay.ike_port));
+            args.push("--esp-relay".into());
+            args.push(format!("127.0.0.1:{}", relay.esp_port));
+            *UDP_RELAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(relay);
         }
     }
 

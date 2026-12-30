@@ -30,7 +30,7 @@
 - 纯 C 引擎在用户态独立激活 `cid=2`（`APN=ims`）`wan2` IPv6 专网，通过 `SOCK_RAW IPPROTO_ESP` 实现 3GPP Gm IPsec + USIM AKA 鉴权，并支持自动回退 **VoWiFi（IKEv2 + EAP-AKA + ePDG）**。
 - **运营商配置仓库**：接入 `anti-rainer/ios-carrier-profiles`，按 PLMN 读取 selector 与 carrier bundle，解析 IMS APN、ePDG 与 MNC 宽度；下载优先走 GitHub 加速域名，失败回退主站，并保留本地缓存。设备无 RTC 导致系统时间无效时，会用 HTTP `Date` 头校准时间后再建立 HTTPS 连接。
 - 控制中心以胶囊按钮切换「自动 / VoLTE / VoWiFi / 关闭」，点击即应用；ePDG、APN、PDN 不再手填或展示。
-- **E911 地址登记**：从运营商 bundle 读取 entitlement 服务器并决定按钮显隐（仅 AT&T/Cricket/FirstNet/GCI 等匹配运营商显示）。点击 E911 按钮后通过 EAP-AKA（AT+CSIM）向运营商 NSDS 服务查询线路地址状态，返回待登记时在弹窗内以同源代理加载运营商地址页面并注入控制器桥接，提交后自动重新检查并显示已登记状态；运营商地址页面被当前网络拒绝时，走「代理中心」配置的上游 HTTP/SOCKS5 代理拉取。
+- **E911 地址登记**：从运营商 bundle 读取 entitlement 服务器并决定按钮显隐（仅 AT&T/Cricket/FirstNet/GCI 等匹配运营商显示）。点击 E911 按钮后通过 EAP-AKA（AT+CSIM）向运营商 NSDS 服务查询线路地址状态，返回待登记时在弹窗内以同源代理加载运营商地址页面并注入控制器桥接，提交后自动重新检查并显示已登记状态；运营商地址页面拉取先直连，直连失败或返回 403/407/451 时再回退「代理中心」的默认 HTTP/SOCKS5 代理。
 - **设备模式持久化**：飞行模式/蜂窝数据选择写入 `/mnt/userdata/simctl_device.json` 并在开机后回放；`auto` 模式下飞行模式强制使用 VoWiFi，不尝试 VoLTE。
 - 长短信（UDH）自动拼接、`RP-ACK` 规范签收、网页主动发送 VoLTE/VoWiFi 短信。
 - 来电写入 `--call-log` 通话记录；设备无音频通路时自动回 `486 Busy Here` 并记录未接来电。引擎不再自带 Webhook，统一由通知中心发送。
@@ -38,7 +38,7 @@
 ### 4. 短信中心、通话中心、代理中心与通知中心
 - **短信中心**：按号码聚合会话（未读数、搜索、软删除会话/单条、清空），对话详情与验证码一键复制；发送支持自动优先 IMS 通道或基带 `AT+CMGS` GSM-7/中文 UCS-2 PDU，支持原厂 `zte_mifi` 短信服务热恢复（SysV IPC `0x1009`）。
 - **通话中心**：展示 IMS 引擎写入的来电记录（未接 / 已拦截 / 已接听 / 已拨），支持删除、清空与一键跳转发短信。
-- **代理中心**：上游代理（SOCKS5 / HTTP CONNECT）增删改、连通性与延迟测试、默认代理选择；本地 LAN 出站代理（HTTP CONNECT + SOCKS5，可启用用户名密码认证）。
+- **代理中心（对齐 celmux 形态）**：节点协议覆盖 SOCKS5、HTTP CONNECT、Trojan、VLESS（含 REALITY / Vision）、VMess、Shadowsocks（含 2022）、AnyTLS；支持 `vless://`、`vmess://`、`trojan://`、`ss://`、`socks5://` 分享链接解析，机场订阅拉取（YAML/Base64/明文节点列表、流量与到期信息、按 `subscription-userinfo` 解析配额），节点 TCP + SOCKS5 UDP ASSOCIATE 探测与延迟测试，按国家代码配置出站规则，并可显式指定 VoWiFi 出站代理。VoWiFi 隧道通过本地 UDP 中继把 IKE/ESP 数据报经所选节点发出（`ims-engine` 新增 `--ike-relay`/`--esp-relay`），未指定时直连。本地 LAN 出站代理保留原有实现。
 - **通知中心**：飞书、Bark、Telegram、企业微信、钉钉、PushPlus、Webhook 多渠道路由；每渠道独立配置事件订阅、标题前缀、代理与证书校验，支持一键测试和最近投递记录。
 
 ### 5. Wi-Fi 6 热点、Wi-Fi 中继（STA+AP）与系统工具
@@ -108,7 +108,10 @@ cargo run -- --demo --listen 127.0.0.1:9090
 - [`src/system.rs`](src/system.rs) — 运营商、锁频、APN、DNS、流量与电池遥测
 - [`src/sms.rs`](src/sms.rs) — 短信中心存储、会话聚合、未读/软删、OTP、PDU 与 SysV `0x1009` 热恢复
 - [`src/calls.rs`](src/calls.rs) — 通话中心来电记录解析与删除状态
-- [`src/proxy.rs`](src/proxy.rs) — 上游代理配置、延迟测试与 LAN 本地出站代理
+- [`src/proxy.rs`](src/proxy.rs) — 代理节点/订阅/国家规则配置、校验与 LAN 本地出站代理
+- [`src/subscription.rs`](src/subscription.rs) — 机场订阅与分享链接解析（多协议、YAML/Base64、流量解析）
+- [`src/egress.rs`](src/egress.rs) — 多协议出站封装、TCP + UDP 探测与 VoWiFi 本地 UDP 中继
+- [`vendor/celmux-egress/`](vendor/celmux-egress) — 自 celmux 引入的协议实现（固定使用 getrandom 0.2 以适配 U10S 内核 syscall 384）
 - [`src/notify.rs`](src/notify.rs) — 通知中心多渠道分发、代理选择与投递状态
 - [`src/carrier.rs`](src/carrier.rs) — 运营商配置仓库（加速域名下载、selector/bundle 解析、缓存与时间校准）
 - [`src/e911.rs`](src/e911.rs) — E911/entitlement 能力判定（运营商匹配与按钮显隐）

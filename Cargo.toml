@@ -27,6 +27,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"
 rustls = { version = "0.23", default-features = false, features = ["tls12", "std"] }
 rustls-rustcrypto = "0.0.2-alpha"
 serde_yaml_ng = "0.10"
+url = "2"
+celmux-egress = { path = "vendor/celmux-egress" }
 webpki-roots = "0.26"
 
 [profile.release]

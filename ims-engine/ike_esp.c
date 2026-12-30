@@ -372,21 +372,51 @@ static int send_recv_4500(vowifi_tun_t *t, const uint8_t *ike_pkt, size_t ike_le
     return -1;
 }
 
+static int parse_relay_endpoint(const char *text, struct sockaddr_in *out) {
+    if (!text || !*text) return -1;
+    const char *colon = strrchr(text, ':');
+    if (!colon || colon == text) return -1;
+    char host[64];
+    size_t hlen = (size_t)(colon - text);
+    if (hlen >= sizeof(host)) return -1;
+    memcpy(host, text, hlen);
+    host[hlen] = '\0';
+    int port = atoi(colon + 1);
+    if (port <= 0 || port > 65535) return -1;
+    memset(out, 0, sizeof(*out));
+    out->sin_family = AF_INET;
+    out->sin_port = htons((uint16_t)port);
+    return inet_pton(AF_INET, host, &out->sin_addr) == 1 ? 0 : -1;
+}
+
 int vowifi_ike_connect(vowifi_tun_t *t, const char *epdg_host, uint16_t port500, uint16_t port4500,
                        const char *imsi, const char *mcc, const char *mnc, const char *apn,
-                       const char *at_dev) {
+                       const char *at_dev, const char *ike_relay, const char *esp_relay) {
     memset(t, 0, sizeof(*t));
     t->sock4500 = -1;
     t->sock_udp6 = -1;
     t->sock_esp6 = -1;
 
-    struct addrinfo hints, *res = NULL;
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_DGRAM;
-    if (getaddrinfo(epdg_host, NULL, &hints, &res) != 0 || !res) {
-        fprintf(stderr, "[IKE] DNS resolve %s failed\n", epdg_host);
+    struct sockaddr_in relay_ike, relay_esp;
+    int relay_mode = (ike_relay && *ike_relay && esp_relay && *esp_relay);
+    if (relay_mode && (parse_relay_endpoint(ike_relay, &relay_ike) != 0 ||
+                       parse_relay_endpoint(esp_relay, &relay_esp) != 0)) {
+        fprintf(stderr, "[IKE] invalid UDP relay endpoint %s / %s\n", ike_relay, esp_relay);
         return -1;
+    }
+
+    struct addrinfo hints, *res = NULL;
+    if (!relay_mode) {
+        memset(&hints, 0, sizeof(hints));
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+        if (getaddrinfo(epdg_host, NULL, &hints, &res) != 0 || !res) {
+            fprintf(stderr, "[IKE] DNS resolve %s failed\n", epdg_host);
+            return -1;
+        }
+    } else {
+        fprintf(stderr, "[IKE] Using UDP relay IKE=%s ESP=%s for ePDG %s\n",
+                ike_relay, esp_relay, epdg_host);
     }
 
     int sock500 = socket(AF_INET, SOCK_DGRAM, 0);
@@ -439,16 +469,24 @@ int vowifi_ike_connect(vowifi_tun_t *t, const char *epdg_host, uint16_t port500,
     size_t peer_ke_len = 0;
     pl_builder_t pb;
 
-    for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
+    int relay_attempts = relay_mode ? 1 : 0;
+    for (int attempt_idx = 0; relay_mode ? (attempt_idx < relay_attempts) : (res != NULL); attempt_idx++) {
         struct sockaddr_in epdg500;
-        memcpy(&epdg500, ai->ai_addr, sizeof(epdg500));
-        epdg500.sin_port = htons(port500);
-        memcpy(&t->epdg4500, ai->ai_addr, sizeof(t->epdg4500));
-        t->epdg4500.sin_port = htons(port4500);
+        if (relay_mode) {
+            epdg500 = relay_ike;
+            t->epdg4500 = relay_esp;
+        } else {
+            struct addrinfo *ai = res;
+            memcpy(&epdg500, ai->ai_addr, sizeof(epdg500));
+            epdg500.sin_port = htons(port500);
+            memcpy(&t->epdg4500, ai->ai_addr, sizeof(t->epdg4500));
+            t->epdg4500.sin_port = htons(port4500);
+        }
 
         char ipstr[32];
         inet_ntop(AF_INET, &epdg500.sin_addr, ipstr, sizeof(ipstr));
-        printf("[IKE] Trying ePDG %s -> %s (ports %u/%u)\n", epdg_host, ipstr, port500, port4500);
+        printf("[IKE] Trying ePDG %s -> %s (ports %u/%u%s)\n", epdg_host, ipstr, port500, port4500,
+               relay_mode ? ", relay" : "");
 
         uint8_t zero8[8] = {0}, nh_src[24], nh_dst[24], frag_n[4];
         memset(nh_src, 0, 4); wr16(nh_src + 2, 16388);
@@ -505,8 +543,9 @@ int vowifi_ike_connect(vowifi_tun_t *t, const char *epdg_host, uint16_t port500,
             break;
         }
         fprintf(stderr, "[IKE] Blade %s rejected IKE_SA_INIT (rn=%zd), trying next...\n", ipstr, rn);
+        if (!relay_mode) res = res->ai_next;
     }
-    freeaddrinfo(res);
+    if (!relay_mode && res) freeaddrinfo(res);
     close(sock500);
     if (!peer_ke || t->nr_len == 0) {
         fprintf(stderr, "[IKE] All ePDG addresses failed IKE_SA_INIT\n");

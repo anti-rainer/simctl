@@ -62,7 +62,7 @@ typedef struct {
 void vowifi_rand_bytes(uint8_t *buf, size_t len);
 int vowifi_ike_connect(vowifi_tun_t *t, const char *epdg_host, uint16_t port500, uint16_t port4500,
                        const char *imsi, const char *mcc, const char *mnc, const char *apn,
-                       const char *at_dev);
+                       const char *at_dev, const char *ike_relay, const char *esp_relay);
 int vowifi_cellular_connect(vowifi_tun_t *t, const char *at_dev, int cid,
                             const char *iface, const char *apn, int pcscf_idx);
 void vowifi_tun_close(vowifi_tun_t *t);

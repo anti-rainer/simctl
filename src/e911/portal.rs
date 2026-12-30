@@ -23,7 +23,7 @@ use crate::http_client::{self, ParsedUrl};
 use crate::proxy;
 
 const RELAY_PREFIX: &str = "/api/ims/e911/portal/";
-const BROWSER_UA: &str = "Mozilla/5.0 (Linux; Android 14; ZTE F32 Pro) AppleWebKit/537.36 \
+const BROWSER_UA: &str = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 \
 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
 
 #[derive(Clone, Debug, Default)]
@@ -86,76 +86,100 @@ fn bridge_script() -> &'static str {
     r#"<script>
 (function () {
   "use strict";
-  function report(name) {
-    try { parent.postMessage({ source: "simctl-e911", event: name }, "*"); } catch (_) {}
-  }
-  function safeStorage() {
-    var data = {};
-    return {
-      getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
-      setItem: function (k, v) { data[k] = String(v); },
-      removeItem: function (k) { delete data[k]; },
-      clear: function () { data = {}; },
-      key: function (i) { return Object.keys(data)[i] || null; },
-      get length() { return Object.keys(data).length; }
-    };
-  }
-  try { document.cookie; } catch (_) {
-    try {
-      Object.defineProperty(document, "cookie", {
-        configurable: true,
-        get: function () { return ""; },
-        set: function () {}
-      });
-    } catch (_) {}
-  }
-  ["localStorage", "sessionStorage"].forEach(function (name) {
+  (function shieldStores() {
     var denied = false;
-    try { void window[name].getItem("__simctl__"); } catch (_) { denied = true; }
+    try { document.cookie; } catch (_) { denied = true; }
     if (denied) {
       try {
-        Object.defineProperty(window, name, {
+        Object.defineProperty(document, "cookie", {
           configurable: true,
-          get: function () { return safeStorage(); }
+          get: function () { return ""; },
+          set: function () {}
         });
       } catch (_) {}
     }
-  });
+    ["localStorage", "sessionStorage"].forEach(function (name) {
+      var usable = false;
+      try {
+        var store = window[name];
+        store.setItem("__probe__", "1");
+        store.removeItem("__probe__");
+        usable = true;
+      } catch (_) { usable = false; }
+      if (usable) { return; }
+      var entries = {};
+      var shim = {
+        getItem: function (key) { return Object.prototype.hasOwnProperty.call(entries, key) ? entries[key] : null; },
+        setItem: function (key, value) { entries[String(key)] = String(value); },
+        removeItem: function (key) { delete entries[String(key)]; },
+        clear: function () { entries = {}; },
+        key: function (index) { var keys = Object.keys(entries); return index < keys.length ? keys[index] : null; },
+        length: 0
+      };
+      Object.defineProperty(shim, "length", { get: function () { return Object.keys(entries).length; } });
+      try {
+        Object.defineProperty(window, name, { configurable: true, get: function () { return shim; } });
+      } catch (_) {}
+    });
+  })();
+  var relayRoot = null;
+  try { relayRoot = new URL("/api/ims/e911/portal/", window.location.href).href; } catch (_) { relayRoot = null; }
+  function route(value) {
+    if (!relayRoot || typeof value !== "string") { return value; }
+    if (value.charAt(0) !== "/" || value.indexOf("//") === 0) { return value; }
+    if (value.indexOf(relayRoot) === 0) { return value; }
+    return relayRoot + value.slice(1);
+  }
+  if (typeof window.fetch === "function") {
+    var baseFetch = window.fetch;
+    window.fetch = function (input, init) {
+      var options = Object.assign({}, init, { credentials: "include" });
+      if (typeof input === "string" || input instanceof URL) {
+        return baseFetch.call(this, route(String(input)), options);
+      }
+      return baseFetch.call(this, input, options);
+    };
+  }
+  if (window.XMLHttpRequest) {
+    var baseOpen = window.XMLHttpRequest.prototype.open;
+    window.XMLHttpRequest.prototype.open = function (method, url) {
+      var args = Array.prototype.slice.call(arguments);
+      args[1] = route(url);
+      var opened = baseOpen.apply(this, args);
+      this.withCredentials = true;
+      return opened;
+    };
+  }
+  if (navigator.sendBeacon) {
+    var baseBeacon = navigator.sendBeacon;
+    navigator.sendBeacon = function (url, data) { return baseBeacon.call(navigator, route(url), data); };
+  }
+  var sequence = 0;
+  function report(method) {
+    var id = Date.now().toString(36) + ":" + (++sequence);
+    try { window.parent.postMessage({ source: "simctl-e911", method: method, id: id }, "*"); } catch (_) {}
+  }
   var methods = [
-    "entitlementChanged",
-    "dismissFlow",
-    "cancelButtonClicked",
-    "cancelButtonPressed",
-    "phoneServicesAccountStatusChanged",
-    "CloseWebView",
-    "closeWebView",
-    "onCloseWebView",
-    "workflowCompleted",
-    "workflowAbandoned"
+    "entitlementChanged", "dismissFlow", "cancelButtonClicked", "cancelButtonPressed",
+    "phoneServicesAccountStatusChanged", "CloseWebView", "closeWebView",
+    "onCloseWebView", "workflowCompleted", "workflowAbandoned"
   ];
   var controllers = [
-    "VoWiFiWebServiceFlow",
-    "WiFiCallingWebViewController",
-    "NsdsWebSheetController",
+    "VoWiFiWebServiceFlow", "WiFiCallingWebViewController", "NsdsWebSheetController",
     "GooglePlayServicesWebViewController"
   ];
-  controllers.forEach(function (name) {
-    var controller = {};
-    methods.forEach(function (method) {
-      controller[method] = function (arg) {
-        report(name + "." + method);
-        if (method === "dismissFlow" || method === "closeWebView" || method === "CloseWebView" || method === "onCloseWebView") {
-          try { window.close(); } catch (_) {}
+  for (var i = 0; i < controllers.length; i++) {
+    var name = controllers[i];
+    var target = window[name] || {};
+    for (var j = 0; j < methods.length; j++) {
+      (function (method) {
+        if (typeof target[method] !== "function") {
+          target[method] = function () { report(method); };
         }
-        return arg;
-      };
-    });
-    try {
-      Object.defineProperty(window, name, { configurable: true, value: controller });
-    } catch (_) {
-      try { window[name] = controller; } catch (_) {}
+      })(methods[j]);
     }
-  });
+    try { Object.defineProperty(window, name, { configurable: true, value: target }); } catch (_) { window[name] = target; }
+  }
 })();
 </script>"#
 }
@@ -200,18 +224,7 @@ fn inject_bridge(html: &str) -> String {
 }
 
 fn browser_headers(session: &PortalSession, extra: &[(&str, &str)]) -> Vec<(String, String)> {
-    let origin = origin_of(&session.url).unwrap_or_default();
-    let mut headers: Vec<(String, String)> = vec![
-        ("User-Agent".into(), BROWSER_UA.into()),
-        (
-            "Accept".into(),
-            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".into(),
-        ),
-    ];
-    if !origin.is_empty() {
-        headers.push(("Origin".into(), origin));
-        headers.push(("Referer".into(), session.url.clone()));
-    }
+    let mut headers: Vec<(String, String)> = vec![("User-Agent".into(), BROWSER_UA.into())];
     if !session.cookies.is_empty() {
         headers.push(("Cookie".into(), session.cookies.join("; ")));
     }
@@ -227,6 +240,35 @@ fn header_pairs(headers: &[(String, String)]) -> Vec<(&str, &str)> {
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect()
+}
+
+async fn fetch_upstream(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    proxy_entry: Option<&proxy::ProxyEntry>,
+) -> Result<http_client::RawResponse, String> {
+    match http_client::request_raw(method, url, headers, body, None, false).await {
+        Ok(resp) if !matches!(resp.status, 403 | 407 | 451) => Ok(resp),
+        direct => {
+            let Some(proxy_entry) = proxy_entry else {
+                return direct;
+            };
+            match http_client::request_raw(method, url, headers, body, Some(proxy_entry), false)
+                .await
+            {
+                Ok(resp) => Ok(resp),
+                Err(proxy_error) => match direct {
+                    Ok(resp) => Ok(resp),
+                    Err(direct_error) => Err(format!(
+                        "直连失败: {direct_error}；代理 {} 失败: {proxy_error}",
+                        proxy_entry.id
+                    )),
+                },
+            }
+        }
+    }
 }
 
 fn default_proxy(st: &AppState) -> Option<proxy::ProxyEntry> {
@@ -249,13 +291,12 @@ pub async fn portal_page_handler(State(st): State<AppState>) -> Response {
     );
     let header_refs = header_pairs(&headers);
     let proxy_entry = default_proxy(&st);
-    let response = match http_client::request_raw(
+    let response = match fetch_upstream(
         "POST",
         &session.url,
         &header_refs,
         Some(session.data.as_bytes()),
         proxy_entry.as_ref(),
-        false,
     )
     .await
     {
@@ -300,19 +341,38 @@ fn html_escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn cors_headers(response: &mut Response) {
+fn cors_headers(response: &mut Response, origin: Option<&str>, requested_headers: Option<&str>) {
+    if !origin.is_some_and(|value| value.trim().eq_ignore_ascii_case("null")) {
+        return;
+    }
+    let allowed = requested_headers
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Content-Type, Accept")
+        .to_string();
     let headers = response.headers_mut();
     headers.insert(
         axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        axum::http::HeaderValue::from_static("*"),
+        axum::http::HeaderValue::from_static("null"),
+    );
+    headers.insert(
+        axum::http::header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+        axum::http::HeaderValue::from_static("true"),
     );
     headers.insert(
         axum::http::header::ACCESS_CONTROL_ALLOW_METHODS,
-        axum::http::HeaderValue::from_static("GET, POST, HEAD, OPTIONS"),
+        axum::http::HeaderValue::from_static("GET, POST, PUT, PATCH, DELETE, OPTIONS"),
+    );
+    if let Ok(value) = axum::http::HeaderValue::from_str(&allowed) {
+        headers.insert(axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS, value);
+    }
+    headers.insert(
+        axum::http::header::ACCESS_CONTROL_MAX_AGE,
+        axum::http::HeaderValue::from_static("600"),
     );
     headers.insert(
-        axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS,
-        axum::http::HeaderValue::from_static("content-type, accept, x-requested-with"),
+        axum::http::header::VARY,
+        axum::http::HeaderValue::from_static("Origin"),
     );
 }
 
@@ -324,9 +384,15 @@ pub async fn portal_relay_handler(
     incoming: HeaderMap,
     body: Bytes,
 ) -> Response {
+    let origin_header = incoming
+        .get(axum::http::header::ORIGIN)
+        .and_then(|v| v.to_str().ok());
+    let requested_headers = incoming
+        .get("access-control-request-headers")
+        .and_then(|v| v.to_str().ok());
     if method == Method::OPTIONS {
         let mut resp = StatusCode::NO_CONTENT.into_response();
-        cors_headers(&mut resp);
+        cors_headers(&mut resp, origin_header, requested_headers);
         return resp;
     }
     let Some(session) = snapshot() else {
@@ -354,26 +420,38 @@ pub async fn portal_relay_handler(
         Some(query) => format!("{}/{}?{}", origin, upstream_path, query),
         None => format!("{}/{}", origin, upstream_path),
     };
-    let mut extras: Vec<(&str, &str)> = Vec::new();
-    let content_type = incoming
-        .get(axum::http::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok());
-    let accept = incoming
-        .get(axum::http::header::ACCEPT)
-        .and_then(|v| v.to_str().ok());
-    let xrw = incoming
-        .get("x-requested-with")
-        .and_then(|v| v.to_str().ok());
-    if let Some(value) = content_type {
-        extras.push(("Content-Type", value));
+    let mut forwarded: Vec<(String, String)> = Vec::new();
+    for (name, value) in incoming.iter() {
+        let lower = name.as_str().to_ascii_lowercase();
+        if lower.starts_with("sec-")
+            || matches!(
+                lower.as_str(),
+                "host"
+                    | "origin"
+                    | "referer"
+                    | "cookie"
+                    | "content-length"
+                    | "connection"
+                    | "transfer-encoding"
+                    | "accept-encoding"
+                    | "user-agent"
+                    | "upgrade-insecure-requests"
+                    | "te"
+                    | "expect"
+                    | "priority"
+            )
+        {
+            continue;
+        }
+        if let Ok(text) = value.to_str() {
+            forwarded.push((name.as_str().to_string(), text.to_string()));
+        }
     }
-    if let Some(value) = accept {
-        extras.push(("Accept", value));
-    }
-    if let Some(value) = xrw {
-        extras.push(("X-Requested-With", value));
-    }
-    let headers = browser_headers(&session, &extras);
+    let extra_refs: Vec<(&str, &str)> = forwarded
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    let headers = browser_headers(&session, &extra_refs);
     let header_refs = header_pairs(&headers);
     let body_opt = if matches!(method, Method::GET | Method::HEAD) || body.is_empty() {
         None
@@ -381,13 +459,12 @@ pub async fn portal_relay_handler(
         Some(body.as_ref())
     };
     let proxy_entry = default_proxy(&st);
-    let response = match http_client::request_raw(
+    let response = match fetch_upstream(
         method.as_str(),
         &upstream_url,
         &header_refs,
         body_opt,
         proxy_entry.as_ref(),
-        false,
     )
     .await
     {
@@ -412,16 +489,11 @@ pub async fn portal_relay_handler(
         let rewritten = rewrite_location(location, &origin);
         builder = builder.header("location", rewritten.as_str());
     }
-    for (name, value) in &response.headers {
-        if name.eq_ignore_ascii_case("set-cookie") {
-            builder = builder.header("set-cookie", value);
-        }
-    }
     let mut resp = match builder.body(axum::body::Body::from(response.body)) {
         Ok(resp) => resp,
         Err(_) => return StatusCode::BAD_GATEWAY.into_response(),
     };
-    cors_headers(&mut resp);
+    cors_headers(&mut resp, origin_header, requested_headers);
     resp
 }
 

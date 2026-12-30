@@ -14,12 +14,14 @@ use crate::carrier::{self, CarrierResolution};
 use crate::config::AppState;
 use crate::device_state;
 use crate::e911;
+use crate::egress;
 use crate::euicc::{self, DownloadRequest};
 use crate::ims::{self, ImsConfig};
 use crate::lan;
 use crate::notify::{self, NotifyChannel, NotifyConfig};
 use crate::proxy::{self, ProxyConfig, ProxyEntry};
 use crate::sms::{self, SendSmsRequest};
+use crate::subscription;
 use crate::system;
 use crate::wifi::{self, RepeaterConfig, WifiConfig};
 
@@ -74,6 +76,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/calls/delete", post(calls_delete_handler))
         .route("/api/proxy", get(proxy_get_handler).post(proxy_set_handler))
         .route("/api/proxy/test", post(proxy_test_handler))
+        .route(
+            "/api/proxy/subscriptions/fetch",
+            post(proxy_sub_fetch_handler),
+        )
+        .route("/api/proxy/parse-link", post(proxy_parse_link_handler))
         .route("/api/wifi", get(wifi_get_handler).post(wifi_set_handler))
         .route("/api/wifi/repeater", get(repeater_get_handler))
         .route("/api/wifi/repeater/scan", get(repeater_scan_handler))
@@ -1235,11 +1242,39 @@ async fn proxy_set_handler(
 }
 
 async fn proxy_test_handler(Json(req): Json<ProxyEntry>) -> impl IntoResponse {
-    let result = proxy::probe(&req).await;
+    let result = egress::probe(&req).await;
     (
         StatusCode::OK,
         Json(json!({ "ok": true, "result": result })),
     )
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProxySubFetchReq {
+    url: String,
+    #[serde(default)]
+    user_agent: String,
+}
+
+async fn proxy_sub_fetch_handler(Json(req): Json<ProxySubFetchReq>) -> impl IntoResponse {
+    let snapshot = subscription::fetch_remote(&req.url, &req.user_agent).await;
+    (
+        StatusCode::OK,
+        Json(json!({ "ok": true, "snapshot": snapshot })),
+    )
+}
+
+#[derive(Deserialize)]
+struct ProxyParseLinkReq {
+    link: String,
+}
+
+async fn proxy_parse_link_handler(Json(req): Json<ProxyParseLinkReq>) -> impl IntoResponse {
+    match subscription::parse_content(&req.link) {
+        Ok(nodes) => (StatusCode::OK, Json(json!({ "ok": true, "nodes": nodes }))),
+        Err(error) => err_resp(error),
+    }
 }
 
 #[derive(Deserialize)]

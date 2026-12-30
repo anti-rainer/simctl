@@ -33,6 +33,28 @@ pub struct ProxyEntry {
     pub username: String,
     #[serde(default)]
     pub password: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub method: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sni: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub flow: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub public_key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub short_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub transport: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub transport_path: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub transport_host: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub transport_service: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub obfs_password: String,
+    #[serde(default)]
+    pub skip_verify: bool,
     #[serde(default = "default_true")]
     pub enabled: bool,
 }
@@ -46,6 +68,65 @@ impl Default for ProxyEntry {
             addr: String::new(),
             username: String::new(),
             password: String::new(),
+            method: String::new(),
+            sni: String::new(),
+            flow: String::new(),
+            public_key: String::new(),
+            short_id: String::new(),
+            transport: String::new(),
+            transport_path: String::new(),
+            transport_host: String::new(),
+            transport_service: String::new(),
+            obfs_password: String::new(),
+            skip_verify: false,
+            enabled: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AirportSubscription {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub user_agent: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl Default for AirportSubscription {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            url: String::new(),
+            user_agent: String::new(),
+            enabled: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CountryRule {
+    #[serde(default)]
+    pub country_code: String,
+    #[serde(default)]
+    pub upstream_proxy_id: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl Default for CountryRule {
+    fn default() -> Self {
+        Self {
+            country_code: String::new(),
+            upstream_proxy_id: String::new(),
             enabled: true,
         }
     }
@@ -106,6 +187,13 @@ pub struct ProxyConfig {
     #[serde(default)]
     pub default_id: String,
     #[serde(default)]
+    pub subscriptions: Vec<AirportSubscription>,
+    #[serde(default)]
+    pub country_rules: Vec<CountryRule>,
+    /// Explicit exit for the VoWiFi tunnel; country rules apply when empty.
+    #[serde(default)]
+    pub vowifi_proxy_id: String,
+    #[serde(default)]
     pub local: LocalProxyConfig,
 }
 
@@ -144,7 +232,39 @@ fn normalize_config_in_place(pc: &mut ProxyConfig) {
         }
         p.addr = p.addr.trim().to_string();
         p.username = p.username.trim().to_string();
+        if p.kind == "ss" {
+            p.kind = "shadowsocks".into();
+        }
+        if p.kind == "reality" {
+            p.kind = "vless".into();
+        }
+        p.method = p.method.trim().to_ascii_lowercase();
+        p.sni = p.sni.trim().to_string();
+        p.transport = p.transport.trim().to_ascii_lowercase();
+        if p.transport == "tcp" || p.transport == "raw" {
+            p.transport.clear();
+        }
+        p.transport_path = p.transport_path.trim().to_string();
+        p.transport_host = p.transport_host.trim().to_string();
+        p.transport_service = p.transport_service.trim().to_string();
+        p.flow = p.flow.trim().to_string();
+        p.public_key = p.public_key.trim().to_string();
+        p.short_id = p.short_id.trim().to_string();
     }
+    for (idx, sub) in pc.subscriptions.iter_mut().enumerate() {
+        sub.id = sub.id.trim().to_string();
+        if sub.id.is_empty() {
+            sub.id = format!("sub-{}", idx + 1);
+        }
+        sub.name = sub.name.trim().to_string();
+        sub.url = sub.url.trim().to_string();
+        sub.user_agent = sub.user_agent.trim().to_string();
+    }
+    for rule in pc.country_rules.iter_mut() {
+        rule.country_code = rule.country_code.trim().to_ascii_uppercase();
+        rule.upstream_proxy_id = rule.upstream_proxy_id.trim().to_string();
+    }
+    pc.vowifi_proxy_id = pc.vowifi_proxy_id.trim().to_string();
     pc.local.listen_addr = pc.local.listen_addr.trim().to_string();
     pc.local.username = pc.local.username.trim().to_string();
 }
@@ -163,6 +283,39 @@ pub fn validate_config(pc: &ProxyConfig) -> Result<(), String> {
     if !pc.default_id.is_empty() && !ids.contains(pc.default_id.as_str()) {
         return Err("默认代理不存在".into());
     }
+    if !pc.vowifi_proxy_id.is_empty() && !ids.contains(pc.vowifi_proxy_id.as_str()) {
+        return Err("VoWiFi 出站代理不存在".into());
+    }
+    if pc.subscriptions.len() > 32 {
+        return Err("最多 32 个机场订阅".into());
+    }
+    let mut sub_ids = std::collections::BTreeSet::new();
+    for sub in &pc.subscriptions {
+        if sub.id.is_empty() || sub.id.len() > 64 || sub.id.chars().any(|c| c.is_control()) {
+            return Err("订阅 id 不合法".into());
+        }
+        if !sub_ids.insert(sub.id.as_str()) {
+            return Err(format!("订阅 id 重复: {}", sub.id));
+        }
+        if sub.url.is_empty()
+            || !(sub.url.starts_with("http://") || sub.url.starts_with("https://"))
+        {
+            return Err(format!("订阅 {} 的链接无效", sub.id));
+        }
+    }
+    let mut rule_countries = std::collections::BTreeSet::new();
+    for rule in &pc.country_rules {
+        let code = rule.country_code.as_str();
+        if code.len() != 2 || !code.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return Err("国家规则必须使用两位 ISO 国家代码".into());
+        }
+        if !rule_countries.insert(code) {
+            return Err(format!("国家规则重复: {}", code));
+        }
+        if !ids.contains(rule.upstream_proxy_id.as_str()) {
+            return Err(format!("国家规则 {} 指向的代理不存在", code));
+        }
+    }
     validate_local(&pc.local)
 }
 
@@ -173,20 +326,56 @@ pub fn validate_entry(p: &ProxyEntry) -> Result<(), String> {
     if p.name.chars().count() > 64 {
         return Err("代理名称过长".into());
     }
-    if p.kind != "socks5" && p.kind != "http" {
+    if !crate::egress::SUPPORTED_KINDS.contains(&p.kind.as_str()) {
         return Err(format!("不支持的代理类型: {}", p.kind));
     }
     let (_host, port) = split_host_port(&p.addr)?;
     if port == 0 {
         return Err("代理端口不能为 0".into());
     }
-    if p.username.len() > 255 || p.password.len() > 255 {
+    if p.username.len() > 255 || p.password.len() > 512 {
         return Err("代理认证信息过长".into());
     }
-    if p.username.is_empty() && !p.password.is_empty() {
+    if (p.kind == "socks5" || p.kind == "http") && p.username.is_empty() && !p.password.is_empty() {
         return Err("填写代理密码时必须同时填写用户名".into());
     }
+    if p.kind != "socks5"
+        && p.kind != "http"
+        && p.password.trim().is_empty()
+        && p.kind != "vless"
+        && p.kind != "vmess"
+    {
+        return Err("该协议需要填写密码/UUID".into());
+    }
+    if !matches!(
+        p.transport.as_str(),
+        "" | "ws" | "grpc" | "http" | "h2" | "httpupgrade"
+    ) {
+        return Err(format!("不支持的传输方式: {}", p.transport));
+    }
     Ok(())
+}
+
+/// Resolve the exit used for the VoWiFi tunnel: explicit choice, then the
+/// country rule for the SIM's home country. Without either, VoWiFi goes direct
+/// (the panel default proxy is for notifications, not for IMS transport).
+pub fn resolve_vowifi_proxy(pc: &ProxyConfig, country_code: &str) -> Option<ProxyEntry> {
+    if !pc.vowifi_proxy_id.trim().is_empty() {
+        return find_proxy(pc, &pc.vowifi_proxy_id).cloned();
+    }
+    let country = country_code.trim().to_ascii_uppercase();
+    if !country.is_empty() {
+        if let Some(rule) = pc
+            .country_rules
+            .iter()
+            .find(|rule| rule.enabled && rule.country_code.eq_ignore_ascii_case(&country))
+        {
+            if let Some(proxy) = find_proxy(pc, &rule.upstream_proxy_id) {
+                return Some(proxy.clone());
+            }
+        }
+    }
+    None
 }
 
 pub fn validate_local(local: &LocalProxyConfig) -> Result<(), String> {
@@ -493,43 +682,6 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         return None;
     }
     haystack.windows(needle.len()).position(|w| w == needle)
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct ProxyProbeResult {
-    pub ok: bool,
-    pub latency_ms: u64,
-    pub error: String,
-}
-
-/// Test a proxy by establishing a CONNECT tunnel to a well-known endpoint.
-pub async fn probe(entry: &ProxyEntry) -> ProxyProbeResult {
-    let started = std::time::Instant::now();
-    let result = tokio::time::timeout(Duration::from_secs(10), async {
-        validate_entry(entry)?;
-        let mut stream = connect_via_proxy(entry, "1.1.1.1", 443).await?;
-        let _ = stream.shutdown().await;
-        Ok::<(), String>(())
-    })
-    .await;
-    match result {
-        Ok(Ok(())) => ProxyProbeResult {
-            ok: true,
-            latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-            error: String::new(),
-        },
-        Ok(Err(e)) => ProxyProbeResult {
-            ok: false,
-            latency_ms: started.elapsed().as_millis() as u64,
-            error: e,
-        },
-        Err(_) => ProxyProbeResult {
-            ok: false,
-            latency_ms: started.elapsed().as_millis() as u64,
-            error: "代理探测超时".into(),
-        },
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -923,7 +1075,7 @@ mod tests {
             addr: "10.0.0.2:1080".into(),
             username: "u".into(),
             password: "p".into(),
-            enabled: true,
+            ..Default::default()
         };
         assert!(validate_entry(&good).is_ok());
         let mut bad = good.clone();
@@ -961,6 +1113,34 @@ mod tests {
         assert_eq!(resolve_for_notification(&pc, "").unwrap().id, "p1");
         assert_eq!(resolve_for_notification(&pc, "p1").unwrap().id, "p1");
         assert!(resolve_for_notification(&pc, "other").is_none());
+    }
+
+    #[test]
+    fn vowifi_proxy_uses_country_rule_or_direct() {
+        let entry = ProxyEntry {
+            id: "us".into(),
+            kind: "socks5".into(),
+            addr: "10.0.0.9:1080".into(),
+            ..Default::default()
+        };
+        let pc = ProxyConfig {
+            proxies: vec![entry],
+            default_id: "us".into(),
+            country_rules: vec![CountryRule {
+                country_code: "US".into(),
+                upstream_proxy_id: "us".into(),
+                enabled: true,
+            }],
+            ..Default::default()
+        };
+        assert_eq!(resolve_vowifi_proxy(&pc, "us").unwrap().id, "us");
+        assert!(resolve_vowifi_proxy(&pc, "JP").is_none());
+        let mut explicit = pc.clone();
+        explicit.vowifi_proxy_id = "us".into();
+        assert_eq!(resolve_vowifi_proxy(&explicit, "JP").unwrap().id, "us");
+        explicit.vowifi_proxy_id.clear();
+        explicit.country_rules[0].enabled = false;
+        assert!(resolve_vowifi_proxy(&explicit, "US").is_none());
     }
 
     #[test]

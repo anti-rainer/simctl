@@ -19,6 +19,8 @@ static void usage(const char *prog) {
            "  --at <dev>                  AT serial device (default: /dev/rpm1)\n"
            "  --apn <apn>                 IMS APN (default: ims)\n"
            "  --epdg <host>               Override ePDG hostname (vowifi mode)\n"
+           "  --ike-relay <ip:port>       Send IKE datagrams through local UDP relay\n"
+           "  --esp-relay <ip:port>       Send ESP/NAT-T datagrams through local UDP relay\n"
            "  --imsi / --mcc / --mnc      Override SIM identity\n"
            "  --log <path>                Received SMS log file\n"
            "  --call-log <path>           Incoming call event log file\n"
@@ -34,6 +36,8 @@ int main(int argc, char **argv) {
     const char *iface = "wan2";
     const char *at_dev = "/dev/rpm1";
     const char *epdg = NULL;
+    const char *ike_relay = NULL;
+    const char *esp_relay = NULL;
     const char *apn = "ims";
     const char *sms_log = "/mnt/userdata/vowifi_sms.log";
     const char *call_log = "/mnt/userdata/simctl_calls.log";
@@ -55,6 +59,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--iface") == 0 && i + 1 < argc) iface = argv[++i];
         else if (strcmp(argv[i], "--at") == 0 && i + 1 < argc) at_dev = argv[++i];
         else if (strcmp(argv[i], "--epdg") == 0 && i + 1 < argc) { epdg = argv[++i]; epdg_fixed = 1; }
+        else if (strcmp(argv[i], "--ike-relay") == 0 && i + 1 < argc) ike_relay = argv[++i];
+        else if (strcmp(argv[i], "--esp-relay") == 0 && i + 1 < argc) esp_relay = argv[++i];
         else if (strcmp(argv[i], "--imsi") == 0 && i + 1 < argc) { snprintf(imsi_buf, sizeof(imsi_buf), "%s", argv[++i]); imsi_fixed = 1; }
         else if (strcmp(argv[i], "--mcc") == 0 && i + 1 < argc) { snprintf(mcc, sizeof(mcc), "%s", argv[++i]); mcc_fixed = 1; }
         else if (strcmp(argv[i], "--mnc") == 0 && i + 1 < argc) { snprintf(mnc, sizeof(mnc), "%s", argv[++i]); mnc_fixed = 1; }
@@ -144,7 +150,7 @@ int main(int argc, char **argv) {
             cfg.mode_name = "vowifi";
             cfg.pani = NULL;
             vowifi_tun_t tun;
-            if (vowifi_ike_connect(&tun, epdg, 500, 4500, imsi_buf, mcc, mnc, apn, at_dev) == 0) {
+            if (vowifi_ike_connect(&tun, epdg, 500, 4500, imsi_buf, mcc, mnc, apn, at_dev, ike_relay, esp_relay) == 0) {
                 int rc = sip_ims_run(&tun, &cfg);
                 vowifi_tun_close(&tun);
                 if (oneshot) return (rc == 0) ? 0 : 1;
