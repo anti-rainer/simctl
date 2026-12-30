@@ -172,6 +172,68 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
   .topbar{height:46px;padding:0 12px}
   .stage{padding:10px 12px 16px}
 }
+
+/* celmux-style proxy center */
+.tabs{display:flex;gap:6px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:4px;margin-bottom:12px;overflow-x:auto;max-width:100%}
+.tab{flex:1 0 auto;background:transparent;border:0;color:var(--muted);padding:8px 14px;border-radius:8px;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.tab:hover{color:var(--text)}
+.tab.active{background:var(--accent);color:#04101d}
+.tcnt{display:inline-flex;min-width:18px;height:18px;align-items:center;justify-content:center;border-radius:99px;padding:0 5px;font-size:10px;font-weight:800;background:var(--panel);color:var(--text)}
+.tab.active .tcnt{background:rgba(4,16,29,.2);color:#04101d}
+.ptab{display:none}.ptab.active{display:block}
+.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.panel-title{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.panel-ico{width:38px;height:38px;border-radius:10px;background:var(--green);color:#fff;display:grid;place-items:center;font-size:17px;flex-shrink:0}
+.panel-title h2{font-size:14px;font-weight:800;margin-bottom:2px}
+.state-line{font-size:11px;color:var(--muted)}
+.pcard{position:relative;overflow:hidden;background:var(--panel2);border:1px solid var(--border);border-radius:11px;margin-bottom:10px}
+.pcard-top{display:flex;align-items:flex-start;gap:9px;padding:12px 12px 8px}
+.pdot{width:8px;height:8px;border-radius:50%;background:var(--muted);margin-top:5px;flex-shrink:0}
+.pdot.on{background:var(--green)}
+.pcard-name{font-size:13px;font-weight:800;word-break:break-word}
+.pcard-addr{font:11.5px ui-monospace,monospace;color:var(--muted);word-break:break-all;margin-top:2px}
+.pcard-facts{font-size:11px;color:var(--muted);margin-top:2px}
+.status-pill{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:6px;padding:2px 7px;font-size:11px;font-weight:700;color:var(--muted);flex-shrink:0}
+.status-pill.on{border-color:rgba(34,197,94,.4);background:var(--green-soft);color:var(--green)}
+.status-pill.warn{border-color:rgba(245,158,11,.4);background:var(--amber-soft);color:var(--amber)}
+.status-pill.err{border-color:rgba(239,68,68,.4);background:var(--red-soft);color:var(--red)}
+.pcard-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;border-top:1px solid var(--border);padding:8px 12px}
+@media(min-width:760px){.pcard-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.pmetric{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:11px;min-width:0}
+.pmetric dt{color:var(--muted);flex-shrink:0}.pmetric dd{font-weight:600;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcard-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding:8px 12px}
+.pcard-note{font-size:11px;color:var(--muted);min-width:0;flex:1;word-break:break-word}
+.pcard-note.danger{color:var(--red)}
+.sub-err{display:flex;gap:6px;align-items:flex-start;margin:0 12px 8px;padding:6px 9px;border:1px solid rgba(239,68,68,.3);background:var(--red-soft);border-radius:8px;font-size:11px;color:var(--red);word-break:break-word}
+.sub-fill{position:absolute;inset:0 auto 0 0;pointer-events:none;background:rgba(34,197,94,.08);transition:width .45s ease}
+.sub-fill.low{background:rgba(245,158,11,.1)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chip{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:6px;padding:1px 6px;font-size:10.5px;color:var(--muted);background:var(--panel);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.modal.wide{width:min(720px,100%)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.modal-head h2{font-size:14px;font-weight:800;display:flex;align-items:center;gap:6px;min-width:0}
+.modal-desc{font-size:11.5px;color:var(--muted);margin-bottom:10px;line-height:1.45}
+.modal-body{max-height:64dvh;overflow-y:auto;padding-right:2px}
+.modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.sec-title{display:flex;align-items:center;gap:7px;border-bottom:1px solid var(--border);padding-bottom:7px;margin:12px 0 9px;font-size:12.5px;font-weight:800}
+.sec-title i{display:block;width:3px;height:15px;border-radius:3px;background:var(--green)}
+.sec-title i.amber{background:var(--amber)}
+.field-hint{font-size:10.5px;color:var(--muted);margin-top:3px;line-height:1.4}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:10px;border-radius:9px;background:var(--panel2);border:1px solid var(--border);padding:9px 11px;margin-bottom:10px}
+.switch-row small{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
+.kind-pills{display:flex;flex-wrap:wrap;gap:6px}
+.kind-pill{background:var(--panel2);border:1px solid var(--border);color:var(--muted);border-radius:8px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer}
+.kind-pill.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.picker-list{display:flex;flex-direction:column;gap:6px}
+.picker-item{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;width:100%;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:9px;padding:8px 10px;cursor:pointer;font-size:12px}
+.picker-item:hover{border-color:var(--accent)}
+.picker-item:disabled{opacity:.5;cursor:not-allowed}
+.picker-sub{font-size:10.5px;color:var(--muted);margin-top:2px;word-break:break-word}
+.picker-search{width:100%;margin-bottom:8px}
+.rule-row{display:flex;align-items:center;justify-content:space-between;gap:10px;border-radius:9px;background:var(--panel2);border:1px solid var(--border);padding:8px 10px;margin-bottom:7px}
+.rule-row .dot{background:var(--green);width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.empty-box{border:1px dashed var(--border);border-radius:11px;padding:22px 14px;text-align:center;color:var(--muted);font-size:12px;line-height:1.6}
+.empty-box strong{display:block;color:var(--text);font-size:13px;margin-bottom:4px}
 </style>
 </head>
 <body>
@@ -599,38 +661,134 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
 
       <!-- PROXY CENTER -->
       <section id="p-proxy" class="page">
-        <div class="card">
-          <div class="card-h">
-            <h2>代理节点</h2>
-            <div class="actions">
-              <button class="btn" onclick="addProxyRow()">添加节点</button>
-              <button class="btn primary" onclick="saveProxy()">保存并应用</button>
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-ptab="upstream" onclick="proxyTab('upstream')">漫游前置代理<span class="tcnt" id="ptCntUpstream" style="display:none">0</span></button>
+          <button class="tab" data-ptab="outbound" onclick="proxyTab('outbound')">本地出站代理<span class="tcnt" id="ptCntOutbound" style="display:none">0</span></button>
+          <button class="tab" data-ptab="subscriptions" onclick="proxyTab('subscriptions')">机场订阅<span class="tcnt" id="ptCntSubs" style="display:none">0</span></button>
+        </div>
+
+        <div id="ptab-upstream" class="ptab active">
+          <div class="card">
+            <div class="panel-head">
+              <div class="panel-title">
+                <div class="panel-ico">🌍</div>
+                <div><h2>VoWiFi 漫游前置代理</h2><div class="state-line" id="upstreamState">加载中…</div></div>
+              </div>
+              <div class="actions"><button class="btn primary" onclick="openUpstreamDialog(null)">＋ 新增代理</button></div>
+            </div>
+            <div id="upstreamStale" class="kpi-sub" style="display:none;color:var(--amber);margin-top:8px"></div>
+            <div id="upstreamList" style="margin-top:12px"></div>
+          </div>
+        </div>
+
+        <div id="ptab-outbound" class="ptab">
+          <div class="card">
+            <div class="panel-head">
+              <div class="panel-title">
+                <div class="panel-ico">🛜</div>
+                <div><h2>本地出站代理</h2><div class="kpi-sub">将本机当前数据承载作为 SOCKS5/HTTP 出口，供局域网设备使用</div><div class="state-line" id="outboundState"></div></div>
+              </div>
+              <div class="actions"><button class="btn primary" onclick="openOutboundDialog()">＋ 编辑实例</button></div>
+            </div>
+            <div id="outboundList" style="margin-top:12px"></div>
+          </div>
+        </div>
+
+        <div id="ptab-subscriptions" class="ptab">
+          <div class="card">
+            <div class="panel-head">
+              <div class="panel-title">
+                <div class="panel-ico">🧭</div>
+                <div><h2>机场订阅</h2><div class="state-line" id="subsState">加载中…</div></div>
+              </div>
+              <div class="actions"><button class="btn primary" onclick="openSubscriptionDialog(null)">＋ 新增订阅</button></div>
+            </div>
+            <div id="subsList" style="margin-top:12px"></div>
+          </div>
+        </div>
+
+        <div id="upstreamDialog" class="modal-bg" onclick="if(event.target===this)closeModal('upstreamDialog')">
+          <div class="modal wide">
+            <div class="modal-head"><h2>🌍 <span id="upstreamDialogTitle">新增前置代理</span></h2><button class="btn" onclick="closeModal('upstreamDialog')">关闭</button></div>
+            <div class="modal-desc">保存时会先按所选协议建一次连接并探测 UDP 能力，探测不通过不会写入。</div>
+            <div class="modal-body" id="upstreamDialogBody"></div>
+            <div class="modal-foot">
+              <button class="btn" onclick="closeModal('upstreamDialog')">取消</button>
+              <button class="btn primary" id="btnUpstreamSave" onclick="submitUpstreamDialog()">保存</button>
             </div>
           </div>
-          <div class="frow">
-            <div><label class="lbl">分享链接</label><input id="proxyLinkInput" placeholder="vless:// / vmess:// / trojan:// / ss:// / socks5://"></div>
-            <div style="display:flex;align-items:flex-end"><button class="btn" onclick="parseProxyLink()">解析并添加</button></div>
-          </div>
-          <div id="proxyList"><div class="kpi-sub">暂无代理节点</div></div>
-          <div class="frow" style="margin-top:10px">
-            <div><label class="lbl">VoWiFi 出站代理</label><select id="proxyVowifi"></select></div>
-            <div><label class="lbl">通知默认代理</label><select id="proxyDefault"></select></div>
+        </div>
+
+        <div id="countryRulesDialog" class="modal-bg" onclick="if(event.target===this)closeModal('countryRulesDialog')">
+          <div class="modal wide">
+            <div class="modal-head"><h2>🔗 国家规则 <span class="mono" id="countryRulesProxyName" style="font-weight:400;color:var(--muted)"></span></h2><button class="btn" onclick="closeModal('countryRulesDialog')">关闭</button></div>
+            <div class="modal-desc">未配置规则的国家默认直连；改动需要重启 VoWiFi 生效。</div>
+            <div class="modal-body" id="countryRulesBody"></div>
+            <div class="modal-foot"><button class="btn" onclick="closeModal('countryRulesDialog')">关闭</button></div>
           </div>
         </div>
-        <div class="card">
-          <div class="card-h">
-            <h2>机场订阅</h2>
-            <button class="btn" onclick="addSubRow()">添加订阅</button>
+
+        <div id="subscriptionDialog" class="modal-bg" onclick="if(event.target===this)closeModal('subscriptionDialog')">
+          <div class="modal">
+            <div class="modal-head"><h2>🧭 <span id="subDialogTitle">新增机场订阅</span></h2><button class="btn" onclick="closeModal('subscriptionDialog')">关闭</button></div>
+            <div class="modal-body">
+              <div style="margin-bottom:10px"><label class="lbl">机场名</label><input id="subName" placeholder="例如：XX 云 / 主力机场"><div class="field-hint">只用来在列表和选择器里辨认，随便起。</div></div>
+              <div style="margin-bottom:10px"><label class="lbl">机场链接</label><input id="subUrl" class="mono" placeholder="https://example.com/api/v1/client/subscribe?token=..."><div class="field-hint">机场面板里的订阅地址，必须以 http:// 或 https:// 开头；链接里通常带着账号 token，不要外传。</div></div>
+              <div><label class="lbl">拉取 UA（可选）</label><input id="subUa" class="mono" placeholder="默认 mihomo UA"><div class="field-hint">留空则用 mihomo 的 UA 拉取。只有机场按 UA 发不同格式时才需要改。</div></div>
+            </div>
+            <div class="modal-foot">
+              <button class="btn" onclick="closeModal('subscriptionDialog')">取消</button>
+              <button class="btn primary" id="btnSubSave" onclick="submitSubscriptionDialog()">创建</button>
+            </div>
           </div>
-          <div id="subList"><div class="kpi-sub">暂无订阅</div></div>
-          <div id="subNodes"><div class="kpi-sub"></div></div>
         </div>
-        <div class="card">
-          <div class="card-h">
-            <h2>国家规则</h2>
-            <button class="btn" onclick="addCountryRule()">添加规则</button>
+
+        <div id="nodesDialog" class="modal-bg" onclick="if(event.target===this)closeModal('nodesDialog')">
+          <div class="modal wide">
+            <div class="modal-head"><h2>🗺️ <span id="nodesDialogTitle">节点列表</span></h2><button class="btn" onclick="closeModal('nodesDialog')">关闭</button></div>
+            <div class="modal-desc" id="nodesDialogDesc"></div>
+            <div class="modal-body" id="nodesDialogBody"></div>
+            <div class="modal-foot"><button class="btn" onclick="closeModal('nodesDialog')">关闭</button></div>
           </div>
-          <div id="countryRuleList"><div class="kpi-sub">按 SIM 归属国家自动选择 VoWiFi 出站</div></div>
+        </div>
+
+        <div id="subscriptionPickerDialog" class="modal-bg" onclick="if(event.target===this)closeModal('subscriptionPickerDialog')">
+          <div class="modal">
+            <div class="modal-head"><h2>🧭 <span id="subPickerTitle">从机场订阅选择</span></h2><button class="btn" onclick="closeModal('subscriptionPickerDialog')">关闭</button></div>
+            <div class="modal-desc" id="subPickerDesc">先选机场，再选节点；节点参数会直接填进下面的表单，保存前可以再改。</div>
+            <div class="modal-body" id="subPickerBody"></div>
+          </div>
+        </div>
+
+        <div id="outboundDialog" class="modal-bg" onclick="if(event.target===this)closeModal('outboundDialog')">
+          <div class="modal">
+            <div class="modal-head"><h2>🛜 本地出站实例</h2><button class="btn" onclick="closeModal('outboundDialog')">关闭</button></div>
+            <div class="modal-body">
+              <div class="switch-row"><div><strong>启用本地出站</strong><small>监听端口关闭后本机不再提供代理</small></div><label class="chk"><input type="checkbox" id="outEnabled"> 启用</label></div>
+              <div class="frow">
+                <div><label class="lbl">代理模式</label><select id="outMode"><option value="socks5">SOCKS5</option><option value="http">HTTP</option></select></div>
+                <div><label class="lbl">监听地址</label><input id="outAddr" class="mono" placeholder="0.0.0.0"></div>
+                <div><label class="lbl">监听端口</label><input id="outPort" type="number" min="1" max="65535" value="1080"></div>
+              </div>
+              <div class="switch-row"><div><strong>账号认证</strong><small>监听所有网卡时必须启用账号认证</small></div><label class="chk"><input type="checkbox" id="outAuth"> 启用</label></div>
+              <div class="frow">
+                <div><label class="lbl">用户名</label><input id="outUser" autocomplete="off"></div>
+                <div><label class="lbl">密码</label><input id="outPass" type="password" autocomplete="off"></div>
+              </div>
+            </div>
+            <div class="modal-foot"><button class="btn" onclick="closeModal('outboundDialog')">取消</button><button class="btn primary" onclick="saveOutboundDialog()">保存</button></div>
+          </div>
+        </div>
+
+        <div id="confirmDialog" class="modal-bg" onclick="if(event.target===this)closeModal('confirmDialog')">
+          <div class="modal" style="width:min(440px,100%)">
+            <div class="modal-head"><h2 id="confirmTitle">确认删除？</h2></div>
+            <div class="modal-desc" id="confirmDesc"></div>
+            <div class="modal-foot">
+              <button class="btn" onclick="closeModal('confirmDialog')">取消</button>
+              <button class="btn danger" id="btnConfirmDelete" onclick="confirmDeleteExecute()">删除</button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1464,230 +1622,800 @@ async function clearCalls(){
 }
 
 /* ---------------------------------------------------------------- 代理中心 */
-const PROXY_KINDS = [['socks5','SOCKS5'],['trojan','Trojan'],['vless','VLESS'],['vmess','VMess'],['shadowsocks','Shadowsocks'],['anytls','AnyTLS'],['http','HTTP CONNECT']];
-let proxySubNodes = {};
-async function loadProxy(){
-  try{
-    const d = await api('/api/proxy');
-    proxyCfg = d.config || {};
-    if(!proxyCfg.proxies) proxyCfg.proxies = [];
-    if(!proxyCfg.subscriptions) proxyCfg.subscriptions = [];
-    if(!proxyCfg.countryRules) proxyCfg.countryRules = [];
-    if(!proxyCfg.vowifiProxyId) proxyCfg.vowifiProxyId = '';
-    if(!proxyCfg.local) proxyCfg.local = {enabled:false, listenAddr:'0.0.0.0', listenPort:1080, authEnabled:false, username:'', password:''};
-    renderProxy();
-  }catch(e){ toast(e.message, true); }
+const CM_KINDS = ['socks5','trojan','vless','vmess','shadowsocks','anytls','hysteria2'];
+const CM_UUID_RE = /^[0-9a-fA-F]{32}$/;
+let cmProxy = {tab:'upstream', proxies:[], countries:[], rules:[], subs:[], local:null, localStatus:null, syncedAt:0, subSyncedAt:0, lastError:''};
+let cmUpstreamForm = null, cmEditingUpstream = null, cmCountryProxy = null, cmCountrySelected = '';
+let cmEditingSub = null, cmNodesSub = null, cmNodesData = null, cmNodesLoading = false, cmNodesError = '';
+let cmPickerOpen = false, cmPickerSelected = null, cmPickerNodes = null, cmPickerLoading = false, cmPickerError = '';
+let cmPendingDelete = null;
+
+async function cmApi(path, options){
+  const opts = Object.assign({headers:{'Content-Type':'application/json'}}, options || {});
+  const resp = await fetch(path, opts);
+  const text = await resp.text();
+  let data = null;
+  try{ data = text ? JSON.parse(text) : null; }catch(_){ data = text; }
+  if(!resp.ok){
+    const message = (data && (data.message || data.error)) || ('HTTP ' + resp.status);
+    throw new Error(message);
+  }
+  return data;
 }
-function proxyKindOptions(selected){
-  return PROXY_KINDS.map(([v,l]) => `<option value="${v}" ${(selected||'socks5')===v?'selected':''}>${l}</option>`).join('');
+function cmClock(ts){
+  if(!ts) return '—';
+  return new Date(ts).toLocaleTimeString('zh-CN', {hour12:false});
 }
-function renderProxy(){
-  const list = proxyCfg?.proxies || [];
-  $('proxyList').innerHTML = list.length ? list.map((p, i) => `
-    <div class="item">
-      <div class="item-h">
-        <strong>${esc(p.name || p.id || ('节点 ' + (i + 1)))}</strong>
-        <div class="actions">
-          <button class="btn" onclick="testProxyRow(${i})">测试</button>
-          <button class="btn danger" onclick="removeProxyRow(${i})">删除</button>
-        </div>
-      </div>
-      <div class="frow">
-        <div><label class="lbl">ID</label><input value="${esc(p.id||'')}" oninput="proxyField(${i},'id',this.value)"></div>
-        <div><label class="lbl">名称</label><input value="${esc(p.name||'')}" oninput="proxyField(${i},'name',this.value)"></div>
-        <div><label class="lbl">协议</label><select onchange="proxyKindChange(${i},this.value)">${proxyKindOptions(p.kind)}</select></div>
-        <div><label class="lbl">地址 host:port</label><input value="${esc(p.addr||'')}" placeholder="1.2.3.4:443" oninput="proxyField(${i},'addr',this.value)"></div>
-      </div>
-      <div class="frow">
-        <div><label class="lbl">密码 / UUID</label><input type="password" value="${esc(p.password||'')}" oninput="proxyField(${i},'password',this.value)"></div>
-        <div><label class="lbl">SS 加密 / SNI</label><input value="${esc(p.method||'')}" placeholder="method" oninput="proxyField(${i},'method',this.value)"></div>
-        <div><label class="lbl">SNI</label><input value="${esc(p.sni||'')}" oninput="proxyField(${i},'sni',this.value)"></div>
-        <div><label class="lbl">传输</label><input value="${esc(p.transport||'')}" placeholder="tcp/ws/grpc/http" oninput="proxyField(${i},'transport',this.value)"></div>
-      </div>
-      <div class="frow">
-        <div><label class="lbl">WS 路径 / gRPC 服务</label><input value="${esc(p.transportPath||'')}" oninput="proxyField(${i},'transportPath',this.value)"></div>
-        <div><label class="lbl">Host 头</label><input value="${esc(p.transportHost||'')}" oninput="proxyField(${i},'transportHost',this.value)"></div>
-        <div><label class="lbl">REALITY 公钥</label><input value="${esc(p.publicKey||'')}" oninput="proxyField(${i},'publicKey',this.value)"></div>
-        <div><label class="lbl">REALITY shortId / flow</label><input value="${esc(p.shortId||'')}" placeholder="sid" oninput="proxyField(${i},'shortId',this.value)"></div>
-      </div>
-      <div class="chk-grid">
-        <label class="chk"><input type="checkbox" ${p.skipVerify?'checked':''} onchange="proxyField(${i},'skipVerify',this.checked)"> 跳过证书校验</label>
-        <label class="chk"><input type="checkbox" ${p.enabled!==false?'checked':''} onchange="proxyField(${i},'enabled',this.checked)"> 启用</label>
-      </div>
-    </div>`).join('') : '<div class="kpi-sub">暂无代理节点</div>';
-  const proxyOpts = list.map(p => `<option value="${esc(p.id)}">${esc(p.name||p.id)}</option>`).join('');
-  const def = $('proxyDefault');
-  def.innerHTML = '<option value="">直连</option>' + proxyOpts;
-  def.value = proxyCfg.defaultId || '';
-  def.onchange = () => { proxyCfg.defaultId = def.value; };
-  const vow = $('proxyVowifi');
-  vow.innerHTML = '<option value="">不指定（按国家规则/默认）</option>' + proxyOpts;
-  vow.value = proxyCfg.vowifiProxyId || '';
-  vow.onchange = () => { proxyCfg.vowifiProxyId = vow.value; };
-  renderSubscriptions();
-  renderCountryRules();
+function cmMask(value){
+  return !value ? '' : '••••••';
 }
-function renderSubscriptions(){
-  const subs = proxyCfg?.subscriptions || [];
-  $('subList').innerHTML = subs.length ? subs.map((sub, i) => `
-    <div class="item">
-      <div class="item-h">
-        <strong>${esc(sub.name || sub.id || ('订阅 ' + (i + 1)))}</strong>
-        <div class="actions">
-          <button class="btn" onclick="fetchSubNodes(${i})">拉取节点</button>
-          <button class="btn danger" onclick="removeSubRow(${i})">删除</button>
-        </div>
-      </div>
-      <div class="frow">
-        <div><label class="lbl">ID</label><input value="${esc(sub.id||'')}" oninput="subField(${i},'id',this.value)"></div>
-        <div><label class="lbl">名称</label><input value="${esc(sub.name||'')}" oninput="subField(${i},'name',this.value)"></div>
-        <div><label class="lbl">UA</label><input value="${esc(sub.userAgent||'')}" placeholder="mihomo" oninput="subField(${i},'userAgent',this.value)"></div>
-        <div><label class="lbl">启用</label><label class="chk"><input type="checkbox" ${sub.enabled!==false?'checked':''} onchange="subField(${i},'enabled',this.checked)"> 已启用</label></div>
-      </div>
-      <div><label class="lbl">订阅链接</label><input value="${esc(sub.url||'')}" oninput="subField(${i},'url',this.value)"></div>
-      <div class="kpi-sub" id="subState-${i}"></div>
-    </div>`).join('') : '<div class="kpi-sub">暂无订阅</div>';
+function proxyTab(tab){
+  cmProxy.tab = tab;
+  document.querySelectorAll('.tabs .tab[data-ptab]').forEach(btn => btn.classList.toggle('active', btn.dataset.ptab === tab));
+  document.querySelectorAll('#p-proxy .ptab').forEach(el => el.classList.toggle('active', el.id === 'ptab-' + tab));
+  if(tab === 'subscriptions' && cmProxy.subs.length === 0) loadProxy();
 }
-function renderCountryRules(){
-  const rules = proxyCfg?.countryRules || [];
-  const opts = (proxyCfg?.proxies || []).map(p => `<option value="${esc(p.id)}">${esc(p.name||p.id)}</option>`).join('');
-  $('countryRuleList').innerHTML = rules.length ? rules.map((r, i) => `
-    <div class="frow" style="align-items:flex-end">
-      <div><label class="lbl">国家代码</label><input value="${esc(r.countryCode||'')}" maxlength="2" placeholder="US" oninput="countryField(${i},'countryCode',this.value.toUpperCase())"></div>
-      <div><label class="lbl">代理节点</label><select onchange="countryField(${i},'upstreamProxyId',this.value)">${opts}</select></div>
-      <div><label class="lbl">启用</label><label class="chk"><input type="checkbox" ${r.enabled!==false?'checked':''} onchange="countryField(${i},'enabled',this.checked)"> 已启用</label></div>
-      <div><button class="btn danger" onclick="removeCountryRule(${i})">删除</button></div>
-    </div>`).join('') : '<div class="kpi-sub">按 SIM 归属国家自动选择 VoWiFi 出站</div>';
-  rules.forEach((r, i) => {
-    const row = $('countryRuleList').querySelectorAll('select')[i];
-    if(row) row.value = r.upstreamProxyId || '';
-  });
+function protoName(kind){
+  switch((kind || '').toLowerCase()){
+    case 'trojan': return 'Trojan';
+    case 'vless': return 'VLESS';
+    case 'vmess': return 'VMess';
+    case 'shadowsocks': case 'ss': return 'Shadowsocks';
+    case 'anytls': return 'AnyTLS';
+    case 'hysteria2': return 'Hysteria2';
+    case 'http': return 'HTTP CONNECT';
+    case 'socks5': case '': return 'SOCKS5';
+    default: return kind || 'SOCKS5';
+  }
 }
-function proxyField(i, key, val){ if(proxyCfg?.proxies?.[i]) proxyCfg.proxies[i][key] = val; }
-function proxyKindChange(i, val){
-  if(!proxyCfg?.proxies?.[i]) return;
-  proxyCfg.proxies[i].kind = val;
-  if(val !== 'shadowsocks') proxyCfg.proxies[i].method = '';
-  renderProxy();
+function protoLabel(p){
+  const name = protoName(p.kind);
+  return (String(p.kind || '') === 'vless' && String(p.public_key || '').trim()) ? name + ' · REALITY' : name;
 }
-function addProxyRow(){
-  if(!proxyCfg) proxyCfg = {proxies:[], defaultId:'', subscriptions:[], countryRules:[]};
-  const n = (proxyCfg.proxies?.length || 0) + 1;
-  proxyCfg.proxies.push({id:'proxy-'+n, name:'', kind:'socks5', addr:'', username:'', password:'', enabled:true, skipVerify:false});
-  renderProxy();
+function nodeFact(fields){
+  const kind = String(fields.kind || '').toLowerCase();
+  if(kind === 'shadowsocks' || kind === 'ss'){
+    return {label:'加密方式', value: fields.method || 'aes-256-gcm', mono:true};
+  }
+  if(kind === 'vless' || kind === 'vmess'){
+    const mode = fields.public_key ? 'REALITY' : (fields.sni ? 'TLS' : '无');
+    return {label:'TLS', value: mode, mono:true};
+  }
+  if(kind === 'trojan' || kind === 'anytls'){
+    return {label:'SNI', value: fields.sni || '同地址主机', mono:true};
+  }
+  if(kind === 'hysteria2'){
+    return {label:'混淆', value: (fields.obfs_password || fields.obfs_password_set) ? 'salamander' : '无', mono:true};
+  }
+  return {label:'鉴权', value: fields.username || '免鉴权', mono:!!fields.username};
 }
-function applyProxyDraft(draft, name){
-  if(!proxyCfg) proxyCfg = {proxies:[], defaultId:'', subscriptions:[], countryRules:[]};
-  const n = (proxyCfg.proxies?.length || 0) + 1;
-  proxyCfg.proxies.push(Object.assign({id:'proxy-'+n, name:name || ('节点 ' + n), enabled:true, username:''}, draft));
-  renderProxy();
-}
-function removeProxyRow(i){
-  if(!confirm('确认删除这个代理节点？')) return;
-  proxyCfg.proxies.splice(i, 1);
-  renderProxy();
-}
-async function parseProxyLink(){
-  const link = $('proxyLinkInput').value.trim();
-  if(!link) return;
-  try{
-    const d = await api('/api/proxy/parse-link', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({link})});
-    const node = (d.nodes || []).find(n => n.supported && n.draft) || (d.nodes || [])[0];
-    if(!node || !node.draft) return toast((node && node.unsupportedReason) || '链接无法解析', true);
-    applyProxyDraft(node.draft, node.name);
-    $('proxyLinkInput').value = '';
-    toast('已添加节点：' + node.name);
-  }catch(e){ toast(e.message, true); }
-}
-async function testProxyRow(i){
-  const p = proxyCfg?.proxies?.[i];
-  if(!p) return;
-  toast('正在探测 TCP + UDP...');
-  try{
-    const d = await api('/api/proxy/test', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
-    const r = d.result || {};
-    toast(r.ok ? `可用 · TCP/UDP ${r.latencyMs ?? 0} ms` : `不可用 [${r.stage||''}]: ${r.error || '未知错误'}`, !r.ok);
-  }catch(e){ toast(e.message, true); }
-}
-function subField(i, key, val){ if(proxyCfg?.subscriptions?.[i]) proxyCfg.subscriptions[i][key] = val; }
-function addSubRow(){
-  if(!proxyCfg) proxyCfg = {proxies:[], defaultId:'', subscriptions:[], countryRules:[]};
-  if(!proxyCfg.subscriptions) proxyCfg.subscriptions = [];
-  const n = proxyCfg.subscriptions.length + 1;
-  proxyCfg.subscriptions.push({id:'sub-'+n, name:'', url:'', userAgent:'', enabled:true});
-  renderSubscriptions();
-}
-function removeSubRow(i){
-  if(!confirm('确认删除这个订阅？')) return;
-  proxyCfg.subscriptions.splice(i, 1);
-  renderSubscriptions();
-}
-async function fetchSubNodes(i){
-  const sub = proxyCfg?.subscriptions?.[i];
-  if(!sub) return;
-  const state = $('subState-' + i);
-  if(state) state.textContent = '拉取中...';
-  try{
-    const d = await api('/api/proxy/subscriptions/fetch', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:sub.url, userAgent:sub.userAgent||''})});
-    const snap = d.snapshot || {};
-    if(state){
-      const t = snap.traffic;
-      let line = `节点 ${snap.nodeCount || 0}`;
-      if(t) line += ` · 已用 ${fmtBytes((t.upload||0)+(t.download||0))}/${t.total ? fmtBytes(t.total) : '不限量'}`;
-      if(snap.error) line += ` · ${snap.error}`;
-      state.textContent = line;
-    }
-    proxySubNodes[i] = snap.nodes || [];
-    renderSubNodes(i, proxySubNodes[i]);
-  }catch(e){ if(state) state.textContent = e.message; toast(e.message, true); }
-}
-function renderSubNodes(i, nodes){
-  const supported = nodes.filter(n => n.supported && n.draft);
-  $('subNodes').innerHTML = `<div class="card-h" style="margin-top:10px"><h2>订阅 ${i + 1} 节点（${nodes.length}，可用 ${supported.length}）</h2></div>` +
-    nodes.map((n, idx) => `<div class="item"><div class="item-h"><strong>${esc(n.name)}</strong><span class="badge ${n.supported?'green':''}">${esc(n.protocol)}${n.supported?'':' · ' + esc(n.unsupportedReason||'不支持')}</span>${n.supported && n.draft ? `<div class="actions"><button class="btn" onclick="applySubNode(${i},${idx})">添加</button></div>` : ''}</div></div>`).join('');
-}
-function applySubNode(subIndex, nodeIndex){
-  const node = (proxySubNodes[subIndex] || [])[nodeIndex];
-  if(!node || !node.draft) return;
-  applyProxyDraft(node.draft, node.name);
-  toast('已添加节点：' + node.name);
-}
-function countryField(i, key, val){ if(proxyCfg?.countryRules?.[i]) proxyCfg.countryRules[i][key] = val; }
-function addCountryRule(){
-  if(!proxyCfg) proxyCfg = {proxies:[], defaultId:'', subscriptions:[], countryRules:[]};
-  if(!proxyCfg.countryRules) proxyCfg.countryRules = [];
-  proxyCfg.countryRules.push({countryCode:'', upstreamProxyId:(proxyCfg.proxies[0]||{}).id || '', enabled:true});
-  renderCountryRules();
-}
-function removeCountryRule(i){
-  proxyCfg.countryRules.splice(i, 1);
-  renderCountryRules();
+function portOf(addr){
+  const v = String(addr || ''); const i = v.lastIndexOf(':');
+  if(i < 0) return '--';
+  const port = v.slice(i + 1);
+  return /^\d+$/.test(port) ? port : '--';
 }
 function fmtBytes(n){
-  if(!n) return '0 B';
-  const units = ['B','KB','MB','GB','TB'];
-  let i = 0; let v = Number(n);
-  while(v >= 1024 && i < units.length - 1){ v /= 1024; i++; }
-  return v.toFixed(i ? 1 : 0) + ' ' + units[i];
+  const v = Number(n);
+  if(!Number.isFinite(v) || v <= 0) return '0 B';
+  if(v < 1024) return Math.round(v) + ' B';
+  if(v < 1024 * 1024) return (v / 1024).toFixed(1) + ' KB';
+  if(v < 1024 * 1024 * 1024) return (v / (1024 * 1024)).toFixed(1) + ' MB';
+  return (v / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
 }
-function getProxyBody(){
-  return {
-    proxies: proxyCfg?.proxies || [],
-    defaultId: proxyCfg?.defaultId || '',
-    subscriptions: proxyCfg?.subscriptions || [],
-    countryRules: proxyCfg?.countryRules || [],
-    vowifiProxyId: proxyCfg?.vowifiProxyId || '',
-    local: proxyCfg?.local || {enabled:false, listenAddr:'0.0.0.0', listenPort:1080, authEnabled:false, username:'', password:''},
-  };
+function toMs(ts){
+  if(!ts) return null;
+  const n = Number(ts);
+  if(!Number.isFinite(n) || n <= 0) return null;
+  return n > 1e12 ? n : n * 1000;
 }
-async function saveProxy(){
+function trafficUsed(t){ return t ? (Number(t.upload)||0) + (Number(t.download)||0) : 0; }
+function trafficTotal(t){ return t ? (Number(t.total)||0) : 0; }
+function trafficUnlimited(t){ return trafficTotal(t) <= 0; }
+function trafficRemainPercent(t){
+  const total = trafficTotal(t);
+  if(total <= 0) return 0;
+  return Math.max(0, Math.min(100, 100 - (trafficUsed(t) / total) * 100));
+}
+function trafficUsedText(t){
+  if(!t) return '未知';
+  const used = fmtBytes(trafficUsed(t));
+  return trafficUnlimited(t) ? used + ' · 不限量' : used + ' / ' + fmtBytes(trafficTotal(t));
+}
+function formatExpiry(ts){
+  const ms = toMs(ts);
+  if(ms === null) return '长期';
+  const d = new Date(ms);
+  if(Number.isNaN(d.getTime())) return '长期';
+  const pad = v => String(v).padStart(2,'0');
+  return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function expiryDaysText(ts){
+  const ms = toMs(ts);
+  if(ms === null) return '长期有效';
+  const days = Math.ceil((ms - Date.now()) / 86400000);
+  if(days < 0) return '已过期';
+  if(days === 0) return '今天到期';
+  return '剩 ' + days + ' 天';
+}
+function expiryTone(ts){
+  const ms = toMs(ts);
+  if(ms === null) return 'normal';
+  const days = (ms - Date.now()) / 86400000;
+  if(days < 0) return 'expired';
+  if(days <= 7) return 'soon';
+  return 'normal';
+}
+function fetchedText(ts){
+  const ms = toMs(ts);
+  if(ms === null) return '从未拉取';
+  const secs = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if(secs < 60) return secs + ' 秒前';
+  if(secs < 3600) return Math.floor(secs / 60) + ' 分钟前';
+  if(secs < 86400) return Math.floor(secs / 3600) + ' 小时前';
+  return Math.floor(secs / 86400) + ' 天前';
+}
+async function loadProxy(){
   try{
-    const d = await api('/api/proxy', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(getProxyBody())});
-    proxyCfg = d.config || proxyCfg;
-    renderProxy();
-    toast('代理配置已保存');
+    const [proxies, countries, rules, subs, overview] = await Promise.all([
+      cmApi('/api/upstream-proxies'),
+      cmApi('/api/upstream-proxy-countries'),
+      cmApi('/api/upstream-proxy-country-rules'),
+      cmApi('/api/subscriptions'),
+      cmApi('/api/proxy').catch(() => null)
+    ]);
+    cmProxy.proxies = proxies || [];
+    cmProxy.countries = countries || [];
+    cmProxy.rules = rules || [];
+    cmProxy.subs = subs || [];
+    if(overview){ cmProxy.local = overview.config ? overview.config.local : null; cmProxy.localStatus = overview.status || null; }
+    cmProxy.syncedAt = Date.now();
+    cmProxy.subSyncedAt = Date.now();
+    cmProxy.lastError = '';
+  }catch(e){
+    cmProxy.lastError = e.message;
+    toast(e.message, true);
+  }
+  renderProxyAll();
+}
+function renderProxyAll(){
+  renderUpstreamPanel();
+  renderOutboundPanel();
+  renderSubscriptionsPanel();
+  setCount('ptCntUpstream', cmProxy.proxies.length);
+  setCount('ptCntOutbound', cmProxy.local && cmProxy.local.enabled ? 1 : 0);
+  setCount('ptCntSubs', cmProxy.subs.length);
+}
+function setCount(id, n){
+  const el = $(id); if(!el) return;
+  el.textContent = String(n);
+  el.style.display = n > 0 ? 'inline-flex' : 'none';
+}
+function renderUpstreamPanel(){
+  const state = $('upstreamState');
+  if(state) state.textContent = cmProxy.lastError ? '刷新失败，显示的是之前的数据' : ('更新于 ' + cmClock(cmProxy.syncedAt));
+  const stale = $('upstreamStale');
+  if(stale){
+    stale.style.display = cmProxy.lastError ? 'block' : 'none';
+    stale.textContent = cmProxy.lastError ? ('最近一次刷新失败，显示的是之前的数据：' + cmProxy.lastError) : '';
+  }
+  const list = $('upstreamList'); if(!list) return;
+  if(!cmProxy.proxies.length){
+    list.innerHTML = '<div class="empty-box"><strong>暂无前置代理</strong>VoWiFi 需要一个能穿透的 Socks5 出口，再接上国家分流规则：<br>1. 新增代理，填写地址与可选账号认证<br>2. 点「国家规则」把国家绑到这条线路上<br>3. 未配置的国家默认直连，不走代理<div style="margin-top:10px"><button class="btn" onclick="openUpstreamDialog(null)">＋ 新增代理</button></div></div>';
+    return;
+  }
+  list.innerHTML = cmProxy.proxies.map((p, idx) => {
+    const ruleCount = cmProxy.rules.filter(r => r.upstream_proxy_id === p.id).length;
+    const fact = nodeFact(p);
+    const note = !p.enabled ? '已禁用：不参与国家分流' : ruleCount > 0 ? ('删除会连带删除绑定它的 ' + ruleCount + ' 条国家规则') : '尚未绑定国家规则，未配置的国家默认直连';
+    const facts = p.name && p.name !== p.id ? ('实例 ID ' + p.id) : '';
+    return `<div class="pcard">
+      <div class="pcard-top">
+        <span class="pdot ${p.enabled ? 'on' : ''}"></span>
+        <div style="min-width:0;flex:1">
+          <div class="pcard-name">${esc(p.name || p.id)}</div>
+          <div class="pcard-addr">${esc(p.addr || '')}</div>
+          ${facts ? `<div class="pcard-facts">${esc(facts)}</div>` : ''}
+        </div>
+        <span class="status-pill ${p.enabled ? 'on' : ''}">${p.enabled ? '已启用' : '已禁用'}</span>
+      </div>
+      <dl class="pcard-metrics">
+        <div class="pmetric"><dt>协议</dt><dd class="mono">${esc(protoLabel(p))}</dd></div>
+        <div class="pmetric"><dt>${esc(fact.label)}</dt><dd class="${fact.mono ? 'mono' : ''}">${esc(fact.value)}</dd></div>
+        <div class="pmetric"><dt>国家规则</dt><dd>${ruleCount} 个国家</dd></div>
+        <div class="pmetric"><dt>端口</dt><dd class="mono">${esc(portOf(p.addr))}</dd></div>
+      </dl>
+      <div class="pcard-foot">
+        <div class="pcard-note">${esc(note)}</div>
+        <div class="actions">
+          <button class="btn" onclick="openCountryRules(${idx})">🔗 国家规则</button>
+          <button class="btn" onclick="openUpstreamDialog(${idx})" title="编辑">✎</button>
+          <button class="btn danger" onclick="askDeleteUpstream(${idx})" title="删除">🗑</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+function renderOutboundPanel(){
+  const state = $('outboundState');
+  const local = cmProxy.local || {enabled:false, listen_addr:'0.0.0.0', listen_port:1080, auth_enabled:false, username:'', password:''};
+  const status = cmProxy.localStatus || {};
+  if(state) state.textContent = '更新于 ' + cmClock(cmProxy.syncedAt);
+  const el = $('outboundList'); if(!el) return;
+  const running = !!status.running;
+  const addr = (local.listen_addr || '0.0.0.0') + ':' + (local.listen_port || 1080);
+  el.innerHTML = `<div class="pcard">
+    <div class="pcard-top">
+      <span class="pdot ${running ? 'on' : ''}"></span>
+      <div style="min-width:0;flex:1">
+        <div class="pcard-name">${esc(local.name || '本地出站')}</div>
+        <div class="pcard-addr">${esc(addr)}</div>
+        <div class="pcard-facts">绑定本机 · 出口 ${esc(status.listen || local.listen_addr || '--')}</div>
+      </div>
+      <span class="status-pill ${running ? 'on' : ''}">${running ? '运行中' : (local.enabled ? '已停止' : '已禁用')}</span>
+    </div>
+    <dl class="pcard-metrics">
+      <div class="pmetric"><dt>协议</dt><dd class="mono">SOCKS5</dd></div>
+      <div class="pmetric"><dt>认证</dt><dd class="mono">${local.auth_enabled ? esc(local.username || '账号') : '免认证'}</dd></div>
+      <div class="pmetric"><dt>连接</dt><dd>${status.activeConnections ?? 0} 活动 / ${status.connections ?? 0} 累计</dd></div>
+      <div class="pmetric"><dt>端口</dt><dd class="mono">${esc(String(local.listen_port || 1080))}</dd></div>
+    </dl>
+    <div class="pcard-foot">
+      <div class="pcard-note">${esc(status.lastError || (local.enabled ? '删除实例后监听端口随即关闭' : '已禁用：启用后才能启动或重启'))}</div>
+      <div class="actions"><button class="btn" onclick="openOutboundDialog()">✎ 编辑</button></div>
+    </div>
+  </div>`;
+}
+function renderSubscriptionsPanel(){
+  const state = $('subsState');
+  if(state) state.textContent = '更新于 ' + cmClock(cmProxy.subSyncedAt);
+  const list = $('subsList'); if(!list) return;
+  if(!cmProxy.subs.length){
+    list.innerHTML = '<div class="empty-box"><strong>暂无机场订阅</strong>把机场面板里的订阅链接贴进来，就能在新增代理时直接从节点列表里挑一个填表：<br>1. 新增订阅，填写机场名与链接<br>2. 打开卡片查看并拉取节点<br>3. 到「漫游前置代理」的新增弹框里选「从机场订阅选择」<div style="margin-top:10px"><button class="btn" onclick="openSubscriptionDialog(null)">＋ 新增订阅</button></div></div>';
+    return;
+  }
+  list.innerHTML = cmProxy.subs.map((sub, idx) => {
+    const t = sub.traffic;
+    const unlimited = trafficUnlimited(t);
+    const remain = trafficRemainPercent(t);
+    const err = (sub.last_error || '').trim();
+    const status = err ? {text:'拉取失败', cls:'err'} : !sub.fetched_at ? {text:'从未拉取', cls:''} : unlimited ? {text:'不限量', cls:''} : {text:'剩 ' + Math.round(remain) + '%', cls: remain <= 20 ? 'warn' : 'on'};
+    const tone = expiryTone(t && t.expires_at);
+    const expCls = tone === 'expired' ? 'color:var(--red)' : tone === 'soon' ? 'color:var(--amber)' : '';
+    const expiry = formatExpiry(t && t.expires_at);
+    return `<div class="pcard">
+      ${!unlimited && remain > 0 ? `<div class="sub-fill ${remain <= 20 ? 'low' : ''}" style="width:${remain}%"></div>` : ''}
+      <div style="position:relative">
+        <div class="pcard-top" style="cursor:pointer" onclick="openNodesDialog(${idx})">
+          <div style="min-width:0;flex:1">
+            <div class="pcard-name">${esc(sub.name || sub.id)}</div>
+            <div class="pcard-addr" title="${esc(sub.url || '')}">${esc(sub.url || '')}</div>
+            <div style="font-size:11px;margin-top:4px"><span style="${expCls};font-weight:700">${esc(expiryDaysText(t && t.expires_at))}</span>${expiry !== '长期' ? ' <span style="color:var(--muted)">| 到期 ' + esc(expiry) + '</span>' : ''} <span style="color:var(--muted)">· ' + esc(fetchedText(sub.fetched_at)) + '</span></div>
+            <div class="chips"><span class="chip">${sub.node_count || 0} 个节点</span>${t ? `<span class="chip" title="${esc(trafficUsedText(t))}">已用 ${esc(trafficUsedText(t))}</span>` : ''}</div>
+          </div>
+          <span class="status-pill ${status.cls}">${esc(status.text)}</span>
+          <span style="color:var(--muted);margin-top:2px">›</span>
+        </div>
+        ${err ? `<div class="sub-err">⚠️ 拉取失败：${esc(err)}</div>` : ''}
+        <div class="pcard-foot"><div class="pcard-note"></div><div class="actions">
+          <button class="btn" onclick="refreshSubscription(${idx})">↻ 刷新</button>
+          <button class="btn" onclick="openSubscriptionDialog(${idx})" title="编辑">✎</button>
+          <button class="btn danger" onclick="askDeleteSubscription(${idx})" title="删除">🗑</button>
+        </div></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+/* ---------- 前置代理弹框 ---------- */
+function emptyUpstream(){
+  return {id:'', name:'', addr:'', kind:'socks5', method:'', flow:'', public_key:'', short_id:'', username:'', password:'', obfs_password:'', sni:'', transport:'', transport_path:'', transport_host:'', transport_service:'', skip_verify:true, enabled:true, security:'tls'};
+}
+function openUpstreamDialog(idx){
+  if(idx === null || idx === undefined){
+    cmEditingUpstream = null;
+    cmUpstreamForm = emptyUpstream();
+    $('upstreamDialogTitle').textContent = '新增前置代理';
+  } else {
+    const p = cmProxy.proxies[idx];
+    cmEditingUpstream = p;
+    cmUpstreamForm = Object.assign(emptyUpstream(), p);
+    cmUpstreamForm.password = p.password && /^[•*]+$/.test(p.password) ? '' : (p.password || '');
+    cmUpstreamForm.obfs_password = p.obfs_password && /^[•*]+$/.test(p.obfs_password) ? '' : (p.obfs_password || '');
+    cmUpstreamForm.security = (String(p.kind) === 'vless' && String(p.public_key || '').trim()) ? 'reality' : 'tls';
+    $('upstreamDialogTitle').textContent = '编辑前置代理';
+  }
+  renderUpstreamDialog();
+  $('upstreamDialog').style.display = 'flex';
+}
+function renderUpstreamDialog(){
+  const f = cmUpstreamForm; if(!f) return;
+  const kind = String(f.kind || 'socks5');
+  const isUuid = kind === 'vless' || kind === 'vmess';
+  const needsTls = ['trojan','vless','vmess','anytls','hysteria2'].includes(kind);
+  const isSocks = kind === '' || kind === 'socks5';
+  const supportsTransport = ['vless','vmess','trojan'].includes(kind);
+  const reality = kind === 'vless' && f.security === 'reality';
+  const passLabel = isUuid ? '用户 ID (UUID)' : kind === 'shadowsocks' ? '密码或密钥' : '密码';
+  const passPlaceholder = isUuid ? '32 位十六进制，可带连字符' : (kind === 'shadowsocks' ? '预共享密钥 / 密码' : '');
+  let html = `
+    <div class="sec-title"><i></i>代理信息</div>
+    <div style="margin-bottom:10px">
+      <label class="lbl">粘贴分享链接（可选）</label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <input id="upLink" class="mono" style="flex:1;min-width:180px" placeholder="anytls://密码@host:443?sni=example.com&insecure=1#备注">
+        <button class="btn" onclick="applyUpstreamLink()">解析</button>
+        <button class="btn" onclick="openSubscriptionPicker()">🧭 从机场订阅选择</button>
+      </div>
+    </div>
+    <div style="margin-bottom:10px">
+      <label class="lbl">出口协议</label>
+      <div class="kind-pills">${CM_KINDS.map(k => `<button type="button" class="kind-pill ${f.kind === k ? 'active' : ''}" onclick="setUpstreamKind('${k}')">${esc(protoName(k))}</button>`).join('')}</div>
+    </div>
+    <div class="frow">
+      <div><label class="lbl">代理 ID</label><input id="upId" class="mono" value="${esc(f.id || '')}" placeholder="唯一标识，如 jp-proxy-01" ${cmEditingUpstream ? 'disabled' : ''} oninput="cmUpstreamForm.id=this.value"></div>
+      <div><label class="lbl">名称</label><input id="upName" value="${esc(f.name || '')}" placeholder="例如：日本代理" oninput="cmUpstreamForm.name=this.value"></div>
+    </div>
+    <div style="margin-bottom:10px"><label class="lbl">${esc(protoName(f.kind))} 地址</label><input id="upAddr" class="mono" value="${esc(f.addr || '')}" placeholder="host:port，例如 1.2.3.4:1080 或 [2001:db8::1]:1080" oninput="cmUpstreamForm.addr=this.value"></div>
+    <div class="switch-row"><div><strong>启用代理</strong><small>禁用后绑定到该代理的国家规则会回退为直连</small></div><label class="chk"><input type="checkbox" ${f.enabled !== false ? 'checked' : ''} onchange="cmUpstreamForm.enabled=this.checked"> 启用</label></div>
+    <div class="sec-title"><i class="amber"></i>鉴权设置（可选）</div>
+    <div class="frow">
+      ${isSocks ? `<div><label class="lbl">用户名</label><input id="upUser" value="${esc(f.username || '')}" placeholder="留空则免鉴权" autocomplete="off" oninput="cmUpstreamForm.username=this.value"></div>` : ''}
+      ${kind === 'shadowsocks' ? `<div><label class="lbl">加密方式</label><select id="upMethod" onchange="cmUpstreamForm.method=this.value">
+        ${['aes-256-gcm','aes-128-gcm','chacha20-ietf-poly1305','2022-blake3-aes-128-gcm','2022-blake3-aes-256-gcm','2022-blake3-chacha20-poly1305'].map(m => `<option value="${m}" ${((f.method || 'aes-256-gcm') === m ? 'selected' : '')}>${m}</option>`).join('')}
+      </select><div class="field-hint">必须与出口设置一致：密钥、salt 长度和算法都从它派生。</div></div>` : ''}
+      <div><label class="lbl">${passLabel}</label><input id="upPass" type="${isUuid ? 'text' : 'password'}" value="${esc(f.password || '')}" placeholder="${esc(passPlaceholder)}" autocomplete="off" oninput="cmUpstreamForm.password=this.value"></div>
+      ${kind === 'hysteria2' ? `<div><label class="lbl">Salamander 混淆密码</label><input id="upObfs" value="${esc(f.obfs_password || '')}" autocomplete="off" oninput="cmUpstreamForm.obfs_password=this.value"></div>` : ''}
+    </div>`;
+  if(needsTls){
+    html += `<div class="sec-title"><i></i>TLS 设置</div>`;
+    if(kind === 'vless'){
+      html += `<div style="margin-bottom:10px"><label class="lbl">安全层</label><div class="kind-pills">
+        <button type="button" class="kind-pill ${!reality ? 'active' : ''}" onclick="setUpstreamSecurity('tls')">TLS</button>
+        <button type="button" class="kind-pill ${reality ? 'active' : ''}" onclick="setUpstreamSecurity('reality')">REALITY</button>
+      </div></div>`;
+    }
+    html += `<div class="frow">
+      <div><label class="lbl">${reality ? '伪装域名 (SNI)' : 'SNI'}</label><input value="${esc(f.sni || '')}" placeholder="example.com" oninput="cmUpstreamForm.sni=this.value"></div>
+      <div><label class="lbl">Flow</label><select onchange="cmUpstreamForm.flow=this.value">
+        <option value="" ${(!f.flow ? 'selected' : '')}>无</option>
+        <option value="xtls-rprx-vision" ${(f.flow === 'xtls-rprx-vision' ? 'selected' : '')}>xtls-rprx-vision</option>
+      </select></div>
+    </div>`;
+    if(reality){
+      html += `<div class="frow">
+        <div><label class="lbl">REALITY 服务端公钥 (pbk)</label><input class="mono" value="${esc(f.public_key || '')}" placeholder="43 位 base64url" oninput="cmUpstreamForm.public_key=this.value"></div>
+        <div><label class="lbl">Short ID</label><input class="mono" value="${esc(f.short_id || '')}" placeholder="最多 16 位十六进制" oninput="cmUpstreamForm.short_id=this.value"></div>
+      </div>`;
+    }
+    html += `<div class="switch-row"><div><strong>跳过证书校验</strong><small>自建出口多为自签证书，默认关闭校验才开箱能用</small></div><label class="chk"><input type="checkbox" ${f.skip_verify !== false ? 'checked' : ''} onchange="cmUpstreamForm.skip_verify=this.checked"> 跳过校验</label></div>`;
+  }
+  if(supportsTransport){
+    html += `<div class="sec-title"><i class="amber"></i>传输层</div>
+      <div class="frow">
+        <div><label class="lbl">传输方式</label><select onchange="cmUpstreamForm.transport=this.value">
+          ${['','ws','grpc','http','h2','httpupgrade'].map(t => `<option value="${t}" ${((f.transport || '') === t ? 'selected' : '')}>${t || '裸 TCP'}</option>`).join('')}
+        </select></div>
+        ${f.transport ? `<div><label class="lbl">${f.transport === 'grpc' ? 'gRPC 服务名' : '路径'}</label><input class="mono" value="${esc(f.transport === 'grpc' ? (f.transport_service || '') : (f.transport_path || ''))}" oninput="cmUpstreamForm.${f.transport === 'grpc' ? 'transport_service' : 'transport_path'}=this.value"></div>
+        <div><label class="lbl">Host 头</label><input value="${esc(f.transport_host || '')}" placeholder="cdn.example.com" oninput="cmUpstreamForm.transport_host=this.value"></div>` : ''}
+      </div>`;
+  }
+  let parseInfo = '';
+  $('upstreamDialogBody').innerHTML = html;
+}
+function setUpstreamKind(kind){
+  cmUpstreamForm.kind = kind;
+  if(kind !== 'shadowsocks') cmUpstreamForm.method = '';
+  if(kind !== 'vless') cmUpstreamForm.security = 'tls';
+  if(kind !== 'hysteria2') cmUpstreamForm.obfs_password = '';
+  if(!['vless','vmess','trojan'].includes(kind)){ cmUpstreamForm.transport = ''; cmUpstreamForm.transport_path=''; cmUpstreamForm.transport_host=''; cmUpstreamForm.transport_service=''; }
+  if(!['socks5',''].includes(kind)) cmUpstreamForm.username = '';
+  if(['socks5',''].includes(kind)){ cmUpstreamForm.sni=''; cmUpstreamForm.skip_verify=true; }
+  renderUpstreamDialog();
+}
+function setUpstreamSecurity(sec){
+  cmUpstreamForm.security = sec;
+  if(sec !== 'reality'){ cmUpstreamForm.public_key=''; cmUpstreamForm.short_id=''; }
+  renderUpstreamDialog();
+}
+function applyDraftToUpstreamForm(draft, nodeName){
+  const f = cmUpstreamForm || emptyUpstream();
+  f.kind = draft.kind || 'socks5';
+  f.addr = draft.addr || '';
+  f.username = draft.username || '';
+  f.password = draft.password || f.password || '';
+  f.method = draft.method || '';
+  f.sni = draft.sni || '';
+  f.skip_verify = draft.skip_verify !== undefined ? draft.skip_verify : true;
+  f.flow = draft.flow || '';
+  f.public_key = draft.public_key || '';
+  f.short_id = draft.short_id || '';
+  f.transport = draft.transport || '';
+  f.transport_path = draft.transport_path || '';
+  f.transport_host = draft.transport_host || '';
+  f.transport_service = draft.transport_service || '';
+  f.obfs_password = draft.obfs_password || '';
+  f.name = nodeName || f.name;
+  f.id = nodeName || f.id;
+  f.security = String(f.public_key || '').trim() ? 'reality' : 'tls';
+  cmUpstreamForm = f;
+}
+async function applyUpstreamLink(){
+  const input = $('upLink'); const link = input ? input.value.trim() : '';
+  if(!link) return;
+  try{
+    const nodes = await cmApi('/api/proxy/parse-link', {method:'POST', body: JSON.stringify({link})});
+    const node = (nodes.nodes || []).find(n => n.supported !== false && n.draft) || (nodes.nodes || [])[0];
+    if(!node || !node.draft) throw new Error((node && node.unsupported_reason) || '链接无法解析');
+    applyDraftToUpstreamForm(node.draft, node.name);
+    renderUpstreamDialog();
+    toast('已解析 ' + node.protocol + ' 链接');
   }catch(e){ toast(e.message, true); }
 }
+function validateUpstreamForm(f){
+  if(!String(f.id || '').trim()) return 'ID 不能为空';
+  if(!String(f.addr || '').trim()) return '代理地址不能为空';
+  const addr = String(f.addr).trim();
+  if(!addr.startsWith('[') && (addr.match(/:/g) || []).length > 1) return 'IPv6 地址请使用 [IPv6]:port，例如 [2001:db8::1]:1080';
+  const kind = String(f.kind || 'socks5');
+  if(kind === 'vless' || kind === 'vmess'){
+    const digits = String(f.password || '').replace(/[-{}]/g,'');
+    if(!CM_UUID_RE.test(digits)) return '用户 ID 需为 32 位十六进制，可带 8-4-4-4-12 的连字符';
+  } else if(kind === 'trojan' || kind === 'anytls' || kind === 'hysteria2'){
+    if(!cmEditingUpstream && !String(f.password || '').trim()) return protoName(kind) + ' 出口必须填写密码';
+  } else if(kind === 'socks5' || kind === ''){
+    if(!String(f.username || '').trim() && String(f.password || '').trim()) return 'SOCKS5 填写密码时必须同时填写用户名';
+  }
+  if(kind === 'vless' && f.security === 'reality'){
+    const key = String(f.public_key || '').trim();
+    if(key.length !== 43) return 'REALITY 需要 43 位 base64url 的服务端公钥（链接的 pbk）';
+    const sid = String(f.short_id || '').trim();
+    if(sid && !/^[0-9a-fA-F]{1,16}$/.test(sid)) return '短 ID 需为最多 16 位十六进制';
+  }
+  if(kind === 'shadowsocks'){
+    const method = f.method || 'aes-256-gcm';
+    if(!String(f.method || '').trim()) f.method = method;
+    if(method.startsWith('2022-')){
+      const keys = String(f.password || '').split(':').filter(Boolean);
+      if(!keys.length || keys.some(k => !/^[A-Za-z0-9+/=]+$/.test(k.trim()))) return 'Shadowsocks 2022 的密码是 base64 预共享密钥，多用户时用 iPSK:uPSK';
+    }
+  }
+  return '';
+}
+async function submitUpstreamDialog(){
+  const f = Object.assign(emptyUpstream(), cmUpstreamForm || {});
+  const err = validateUpstreamForm(f);
+  if(err){ toast(err, true); return; }
+  const kind = String(f.kind || 'socks5');
+  const payload = {
+    name: String(f.name || '').trim(), addr: String(f.addr || '').trim(), kind,
+    enabled: f.enabled !== false, skip_verify: f.skip_verify !== false,
+    method: kind === 'shadowsocks' ? (f.method || 'aes-256-gcm') : '',
+    flow: kind === 'vless' ? (f.flow || '') : '',
+    public_key: (kind === 'vless' && f.security === 'reality') ? String(f.public_key || '').trim() : '',
+    short_id: (kind === 'vless' && f.security === 'reality') ? String(f.short_id || '').trim() : '',
+    username: (kind === 'socks5' || kind === '') ? String(f.username || '').trim() : '',
+    password: String(f.password || ''),
+    obfs_password: kind === 'hysteria2' ? String(f.obfs_password || '') : '',
+    sni: ['trojan','vless','vmess','anytls','hysteria2'].includes(kind) ? String(f.sni || '').trim() : '',
+    transport: ['vless','vmess','trojan'].includes(kind) ? String(f.transport || '') : '',
+    transport_path: ['vless','vmess','trojan'].includes(kind) ? String(f.transport_path || '') : '',
+    transport_host: ['vless','vmess','trojan'].includes(kind) ? String(f.transport_host || '') : '',
+    transport_service: ['vless','vmess','trojan'].includes(kind) ? String(f.transport_service || '') : ''
+  };
+  if(!payload.id && !cmEditingUpstream) payload.id = '';
+  try{
+    $('btnUpstreamSave').disabled = true;
+    if(cmEditingUpstream){
+      await cmApi('/api/upstream-proxies/' + encodeURIComponent(cmEditingUpstream.id), {method:'PUT', body: JSON.stringify(payload)});
+      toast('前置代理已更新，并通过连通性探测');
+    }else{
+      payload.id = String(f.id || '').trim();
+      await cmApi('/api/upstream-proxies', {method:'POST', body: JSON.stringify(payload)});
+      toast('前置代理已创建，并通过连通性探测');
+    }
+    closeModal('upstreamDialog');
+    cmEditingUpstream = null;
+    await loadProxy();
+  }catch(e){ toast(e.message, true); }
+  finally{ $('btnUpstreamSave').disabled = false; }
+}
+function askDeleteUpstream(idx){
+  const p = cmProxy.proxies[idx]; if(!p) return;
+  const ruleCount = cmProxy.rules.filter(r => r.upstream_proxy_id === p.id).length;
+  cmPendingDelete = {kind:'upstream', id:p.id};
+  $('confirmTitle').textContent = '删除前置代理？';
+  $('confirmDesc').innerHTML = `<p>「${esc(p.name || p.id)}」会被移除。</p>${ruleCount > 0 ? `<p>绑定到该代理的 ${ruleCount} 条国家规则将自动删除，相关国家会恢复直连。</p>` : '<p>当前没有绑定到该代理的国家规则。</p>'}`;
+  $('btnConfirmDelete').textContent = '删除代理';
+  $('confirmDialog').style.display = 'flex';
+}
+function askDeleteSubscription(idx){
+  const sub = cmProxy.subs[idx]; if(!sub) return;
+  cmPendingDelete = {kind:'subscription', id:sub.id};
+  $('confirmTitle').textContent = '删除机场订阅？';
+  $('confirmDesc').innerHTML = `<p>「${esc(sub.name || sub.id)}」会被移除。</p><p>已经用它的节点填出的前置代理不受影响，仍会照原样工作。</p>`;
+  $('btnConfirmDelete').textContent = '删除订阅';
+  $('confirmDialog').style.display = 'flex';
+}
+async function confirmDeleteExecute(){
+  if(!cmPendingDelete) return;
+  const target = cmPendingDelete; cmPendingDelete = null;
+  try{
+    $('btnConfirmDelete').disabled = true;
+    if(target.kind === 'upstream'){
+      await cmApi('/api/upstream-proxies/' + encodeURIComponent(target.id), {method:'DELETE'});
+      toast('前置代理已删除');
+    }else{
+      await cmApi('/api/subscriptions/' + encodeURIComponent(target.id), {method:'DELETE'});
+      toast('机场订阅已删除');
+    }
+    closeModal('confirmDialog');
+    await loadProxy();
+  }catch(e){ toast(e.message, true); }
+  finally{ $('btnConfirmDelete').disabled = false; }
+}
+/* ---------- 国家规则 ---------- */
+function openCountryRules(idx){
+  cmCountryProxy = cmProxy.proxies[idx];
+  cmCountrySelected = '';
+  renderCountryRulesDialog();
+  $('countryRulesDialog').style.display = 'flex';
+}
+function renderCountryRulesDialog(){
+  const proxy = cmCountryProxy; if(!proxy) return;
+  $('countryRulesProxyName').textContent = proxy.name || proxy.id;
+  const proxyRules = cmProxy.rules.filter(r => r.upstream_proxy_id === proxy.id);
+  const configured = new Set(proxyRules.map(r => r.country_code));
+  const available = cmProxy.countries.filter(c => {
+    const rule = cmProxy.rules.find(r => r.country_code === c.country_code);
+    return !rule || rule.upstream_proxy_id === proxy.id;
+  });
+  const selected = cmCountrySelected ? available.find(c => c.country_code === cmCountrySelected) : null;
+  let html = `<div class="sec-title"><i></i>已路由到该代理的国家 <span style="font-weight:400;color:var(--muted);font-size:11px">${proxyRules.length} 条</span></div>`;
+  if(!proxyRules.length){
+    html += '<div class="empty-box">暂无国家规则<br><span style="font-size:11px">未配置的国家会默认直连</span></div>';
+  }else{
+    html += proxyRules.map(r => `<div class="rule-row"><div style="display:flex;align-items:center;gap:8px;min-width:0"><span class="dot"></span><div style="min-width:0"><div style="font-size:12.5px;font-weight:700">${esc(r.country_code)} · ${esc(r.country_name || r.country_code)}</div><div class="mono" style="font-size:10.5px;color:var(--muted)">MCC ${esc((r.mccs || []).join('/') || '-')}</div></div></div><button class="btn" style="color:var(--red)" onclick="deleteCountryRule('${esc(r.country_code)}')">🗑 删除规则</button></div>`).join('');
+  }
+  html += `<div class="sec-title"><i class="amber" style="background:var(--accent)"></i>添加国家规则</div>
+    <div style="position:relative;margin-bottom:8px">
+      <button type="button" class="btn" style="width:100%;justify-content:space-between" onclick="toggleCountryPicker()">${selected ? (esc(selected.country_code + ' · ' + (selected.country_name || selected.country_code))) : '<span style="color:var(--muted)">选择国家或地区</span>'} <span style="opacity:.5">⌄</span></button>
+      <div id="countryPickerPanel" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:95;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px;box-shadow:var(--shadow);max-height:260px;overflow-y:auto">
+        <input id="countryPickerSearch" class="picker-search" placeholder="搜索国家、代码或 MCC" oninput="renderCountryPickerList(this.value)">
+        <div id="countryPickerList" class="picker-list"></div>
+      </div>
+    </div>
+    <div class="actions"><button class="btn primary" ${selected ? '' : 'disabled'} onclick="saveCountryRule()">🔗 保存规则</button></div>`;
+  $('countryRulesBody').innerHTML = html;
+  renderCountryPickerList('');
+}
+function renderCountryPickerList(query){
+  const proxy = cmCountryProxy; if(!proxy) return;
+  const q = String(query || '').trim().toLowerCase();
+  const available = cmProxy.countries.filter(c => {
+    const rule = cmProxy.rules.find(r => r.country_code === c.country_code);
+    if(rule && rule.upstream_proxy_id !== proxy.id) return false;
+    if(!q) return true;
+    return (c.country_code + ' ' + (c.country_name || '') + ' ' + ((c.mccs || []).join('/'))).toLowerCase().includes(q);
+  });
+  const configured = new Set(cmProxy.rules.filter(r => r.upstream_proxy_id === proxy.id).map(r => r.country_code));
+  const list = $('countryPickerList'); if(!list) return;
+  if(!available.length){ list.innerHTML = '<div class="kpi-sub" style="padding:8px">没有匹配的国家或地区</div>'; return; }
+  list.innerHTML = available.map(c => `<button type="button" class="picker-item" onclick="selectCountry('${esc(c.country_code)}')">
+    <span style="min-width:0;flex:1"><span style="display:block;font-weight:700">${c.country_code === cmCountrySelected ? '✓ ' : ''}${esc(c.country_code)} · ${esc(c.country_name || c.country_code)}</span>${configured.has(c.country_code) ? '<span style="font-size:10px;color:var(--green)">已配置</span>' : ''}</span>
+    <span class="mono" style="font-size:10px;color:var(--muted)">MCC ${esc((c.mccs || []).join('/') || '-')}</span>
+  </button>`).join('');
+}
+function toggleCountryPicker(){
+  const panel = $('countryPickerPanel'); if(!panel) return;
+  const show = panel.style.display === 'none';
+  panel.style.display = show ? 'block' : 'none';
+  if(show){ const input = $('countryPickerSearch'); if(input){ input.value=''; renderCountryPickerList(''); input.focus(); } }
+}
+function selectCountry(code){
+  cmCountrySelected = code;
+  renderCountryRulesDialog();
+}
+async function saveCountryRule(){
+  if(!cmCountryProxy || !cmCountrySelected) return;
+  try{
+    await cmApi('/api/upstream-proxy-country-rules/' + encodeURIComponent(cmCountrySelected), {method:'PUT', body: JSON.stringify({upstream_proxy_id: cmCountryProxy.id, enabled:true})});
+    cmCountrySelected = '';
+    await loadProxy();
+    renderCountryRulesDialog();
+    toast('国家规则已保存');
+  }catch(e){ toast(e.message, true); }
+}
+async function deleteCountryRule(code){
+  try{
+    await cmApi('/api/upstream-proxy-country-rules/' + encodeURIComponent(code), {method:'DELETE'});
+    await loadProxy();
+    renderCountryRulesDialog();
+    toast('国家规则已删除，该国家将默认直连');
+  }catch(e){ toast(e.message, true); }
+}
+/* ---------- 机场订阅 ---------- */
+function openSubscriptionDialog(idx){
+  if(idx === null || idx === undefined){
+    cmEditingSub = null;
+    $('subDialogTitle').textContent = '新增机场订阅';
+    $('subName').value = ''; $('subUrl').value = ''; $('subUa').value = '';
+    $('btnSubSave').textContent = '创建';
+  }else{
+    const sub = cmProxy.subs[idx]; cmEditingSub = sub;
+    $('subDialogTitle').textContent = '编辑机场订阅';
+    $('subName').value = sub.name || ''; $('subUrl').value = sub.url || ''; $('subUa').value = sub.user_agent === 'mihomo' ? '' : (sub.user_agent || '');
+    $('btnSubSave').textContent = '更新';
+  }
+  $('subscriptionDialog').style.display = 'flex';
+}
+async function submitSubscriptionDialog(){
+  const name = $('subName').value.trim(); const url = $('subUrl').value.trim(); const ua = $('subUa').value.trim();
+  if(!url){ toast('订阅链接不能为空', true); return; }
+  if(!(url.startsWith('http://') || url.startsWith('https://'))){ toast('订阅链接必须以 http:// 或 https:// 开头', true); return; }
+  try{
+    $('btnSubSave').disabled = true;
+    let saved;
+    if(cmEditingSub){
+      saved = await cmApi('/api/subscriptions/' + encodeURIComponent(cmEditingSub.id), {method:'PATCH', body: JSON.stringify({name, url, user_agent: ua})});
+      toast('机场订阅已更新');
+    }else{
+      saved = await cmApi('/api/subscriptions', {method:'POST', body: JSON.stringify({name, url, user_agent: ua})});
+      toast('机场订阅已创建');
+    }
+    closeModal('subscriptionDialog');
+    cmEditingSub = null;
+    await loadProxy();
+    if(saved && saved.id){
+      try{ await cmApi('/api/subscriptions/' + encodeURIComponent(saved.id) + '/nodes'); await loadProxy(); }
+      catch(e){ toast('拉取节点失败：' + e.message, true); }
+    }
+  }catch(e){ toast(e.message, true); }
+  finally{ $('btnSubSave').disabled = false; }
+}
+async function refreshSubscription(idx){
+  const sub = cmProxy.subs[idx]; if(!sub) return;
+  try{
+    const d = await cmApi('/api/subscriptions/' + encodeURIComponent(sub.id) + '/nodes');
+    const reported = String((d && d.last_error) || '').trim();
+    if(reported) toast('机场回报：' + reported, true);
+    else toast('已拉取 ' + ((d && d.nodes && d.nodes.length) || 0) + ' 个节点');
+    await loadProxy();
+  }catch(e){ toast('拉取节点失败：' + e.message, true); }
+}
+function openNodesDialog(idx){
+  cmNodesSub = cmProxy.subs[idx];
+  if(!cmNodesSub) return;
+  $('nodesDialogTitle').textContent = cmNodesSub.name || cmNodesSub.id;
+  $('nodesDialogBody').innerHTML = '<div class="kpi-sub">拉取中…</div>';
+  $('nodesDialogDesc').textContent = '';
+  $('nodesDialog').style.display = 'flex';
+  loadNodesDialog();
+}
+async function loadNodesDialog(){
+  const sub = cmNodesSub; if(!sub) return;
+  cmNodesLoading = true; cmNodesError = '';
+  try{
+    const d = await cmApi('/api/subscriptions/' + encodeURIComponent(sub.id) + '/nodes');
+    cmNodesData = d;
+    const traffic = (d && d.traffic) || sub.traffic;
+    $('nodesDialogDesc').textContent = '拉取 ' + fetchedText((d && d.fetched_at) || sub.fetched_at) + ' · 流量 ' + trafficUsedText(traffic) + ' · ' + expiryDaysText(traffic && traffic.expires_at) + '（' + formatExpiry(traffic && traffic.expires_at) + '）';
+    await loadProxy();
+  }catch(e){
+    cmNodesError = e.message; cmNodesData = null;
+  }finally{ cmNodesLoading = false; }
+  renderNodesDialog();
+}
+function renderNodesDialog(){
+  const sub = cmNodesSub; if(!sub) return;
+  const d = cmNodesData; const nodes = (d && d.nodes) || [];
+  const lastError = String(cmNodesError || (d && d.last_error) || '').trim();
+  let html = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><span class="kpi-sub">${cmNodesLoading && !d ? '拉取中…' : (nodes.length + ' 个节点')}</span><button class="btn" onclick="loadNodesDialog()">↻ 重新拉取</button></div>`;
+  if(lastError) html += `<div class="sub-err" style="margin:0 0 8px">${cmNodesError ? '拉取节点失败：' : '机场上次回报的错误：'}${esc(lastError)}</div>`;
+  if(cmNodesLoading && !d){
+    html += '<div class="empty-box">拉取中…</div>';
+  }else if(!nodes.length && !lastError){
+    html += '<div class="empty-box"><strong>没有节点</strong>机场这次回了空列表：链接可能还没生效，或者这个订阅本身没有分配节点。</div>';
+  }else{
+    html += '<div class="picker-list">' + nodes.map((node, i) => {
+      const ok = node.supported !== false && !!node.draft;
+      const fact = node.draft ? nodeFact(node.draft) : null;
+      const sub2 = ok && fact ? (node.draft.addr || '—') + ' · ' + fact.label + ' ' + fact.value : (node.unsupported_reason || 'simctl 不支持该协议');
+      return `<div class="picker-item" style="${ok ? '' : 'opacity:.65;border-style:dashed'};cursor:default">
+        <div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(node.name || '(未命名节点)')}</div><div class="picker-sub mono">${esc(sub2)}</div></div>
+        <span class="badge" style="font-family:ui-monospace,monospace">${esc(node.protocol || '未知')}</span>
+      </div>`;
+    }).join('') + '</div>';
+  }
+  $('nodesDialogBody').innerHTML = html;
+}
+/* ---------- 订阅节点选择器 ---------- */
+function openSubscriptionPicker(){
+  cmPickerOpen = true; cmPickerSelected = null; cmPickerNodes = null; cmPickerError = '';
+  $('subPickerTitle').textContent = '从机场订阅选择';
+  $('subPickerDesc').textContent = '先选机场，再选节点；节点参数会直接填进下面的表单，保存前可以再改。';
+  renderSubscriptionPicker();
+  $('subscriptionPickerDialog').style.display = 'flex';
+  if(!cmProxy.subs.length) loadProxy().then(renderSubscriptionPicker);
+  else if(cmProxy.subs.length === 1) selectPickerSubscription(cmProxy.subs[0]);
+}
+function renderSubscriptionPicker(){
+  const body = $('subPickerBody'); if(!body) return;
+  if(!cmPickerSelected){
+    if(!cmProxy.subs.length){ body.innerHTML = '<div class="empty-box">还没有机场订阅。先在「机场订阅」标签页里新增一个，再回来挑节点。</div>'; return; }
+    body.innerHTML = '<div class="picker-list">' + cmProxy.subs.map(sub => `<button type="button" class="picker-item" onclick="selectPickerSubscriptionById('${esc(sub.id)}')"><div style="min-width:0"><div style="font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sub.name || sub.id)}</div><div class="picker-sub">${sub.node_count || 0} 个节点 · 拉取 ${esc(fetchedText(sub.fetched_at))}</div></div><span style="font-size:11px;color:var(--muted)">选择</span></button>`).join('') + '</div>';
+    return;
+  }
+  const sub = cmPickerSelected;
+  $('subPickerTitle').textContent = sub.name || sub.id;
+  $('subPickerDesc').textContent = '拉取 ' + fetchedText((cmPickerNodes && cmPickerNodes.fetched_at) || sub.fetched_at) + ' · 可选 ' + ((cmPickerNodes && (cmPickerNodes.nodes || []).filter(n => n.supported !== false && n.draft).length) || 0) + ' / ' + (((cmPickerNodes && cmPickerNodes.nodes) || []).length || sub.node_count || 0) + ' 个节点';
+  if(cmPickerLoading && !cmPickerNodes){ body.innerHTML = '<div class="empty-box">拉取中…</div>'; return; }
+  if(cmPickerError){ body.innerHTML = `<div class="sub-err" style="margin:0 0 8px">拉取节点失败：${esc(cmPickerError)}</div><button class="btn" onclick="loadPickerNodes('${esc(sub.id)}')">重试</button>`; return; }
+  const nodes = (cmPickerNodes && cmPickerNodes.nodes) || [];
+  if(!nodes.length){ body.innerHTML = '<div class="empty-box">这个机场这次没有返回任何节点。</div>'; return; }
+  body.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><button class="btn" onclick="cmPickerSelected=null;cmPickerNodes=null;renderSubscriptionPicker()">‹ 返回机场列表</button><button class="btn" onclick="loadPickerNodes('${esc(sub.id)}')">↻ 重新拉取</button></div>
+    <div class="picker-list">` + nodes.map((node, i) => {
+      const ok = node.supported !== false && !!node.draft;
+      const fact = node.draft ? nodeFact(node.draft) : null;
+      return `<button type="button" class="picker-item" ${ok ? `onclick="pickSubscriptionNode(${i})"` : 'disabled'} title="${ok ? '' : esc(node.unsupported_reason || 'simctl 不支持该协议')}">
+        <div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(node.name || '(未命名节点)')}</div><div class="picker-sub mono">${esc(ok && fact ? (node.draft.addr || '—') + ' · ' + fact.label + ' ' + fact.value : (node.unsupported_reason || 'simctl 不支持该协议'))}</div></div>
+        <span class="badge" style="font-family:ui-monospace,monospace">${esc(node.protocol || '未知')}</span>
+      </button>`;
+    }).join('') + '</div>';
+}
+function selectPickerSubscription(sub){ cmPickerSelected = sub; cmPickerNodes = null; loadPickerNodes(sub.id); }
+function selectPickerSubscriptionById(id){ const sub = cmProxy.subs.find(s => s.id === id); if(sub) selectPickerSubscription(sub); }
+async function loadPickerNodes(id){
+  cmPickerLoading = true; cmPickerError = ''; renderSubscriptionPicker();
+  try{
+    cmPickerNodes = await cmApi('/api/subscriptions/' + encodeURIComponent(id) + '/nodes');
+  }catch(e){ cmPickerError = e.message; cmPickerNodes = null; }
+  finally{ cmPickerLoading = false; renderSubscriptionPicker(); }
+}
+function pickSubscriptionNode(index){
+  const node = ((cmPickerNodes && cmPickerNodes.nodes) || [])[index];
+  if(!node || node.supported === false || !node.draft) return;
+  applyDraftToUpstreamForm(node.draft, node.name);
+  closeModal('subscriptionPickerDialog');
+  renderUpstreamDialog();
+  toast('已填入节点 ' + (node.name || '（未命名）'));
+}
+/* ---------- 本地出站 ---------- */
+function openOutboundDialog(){
+  const local = cmProxy.local || {enabled:false, listen_addr:'0.0.0.0', listen_port:1080, auth_enabled:false, username:'', password:''};
+  $('outEnabled').checked = !!local.enabled;
+  $('outAddr').value = local.listen_addr || '0.0.0.0';
+  $('outPort').value = local.listen_port || 1080;
+  $('outAuth').checked = !!local.auth_enabled;
+  $('outUser').value = local.username || '';
+  $('outPass').value = local.password || '';
+  $('outboundDialog').style.display = 'flex';
+}
+async function saveOutboundDialog(){
+  const addr = $('outAddr').value.trim() || '0.0.0.0';
+  const port = Number($('outPort').value.trim());
+  const auth = $('outAuth').checked;
+  const user = $('outUser').value.trim(); const pass = $('outPass').value;
+  if(!Number.isInteger(port) || port <= 0 || port > 65535){ toast('监听端口无效', true); return; }
+  if(['0.0.0.0','::'].includes(addr) && !auth){ toast('监听所有网卡时必须启用账号认证', true); return; }
+  if(auth && (!user || !pass)){ toast('启用认证时必须填写用户名和密码', true); return; }
+  try{
+    const overview = await cmApi('/api/proxy');
+    const cfg = overview.config || {};
+    cfg.local = {enabled:$('outEnabled').checked, listenAddr:addr, listenPort:port, authEnabled:auth, username:auth ? user : '', password:auth ? pass : ''};
+    await cmApi('/api/proxy', {method:'POST', body: JSON.stringify(cfg)});
+    toast('配置已保存');
+    closeModal('outboundDialog');
+    await loadProxy();
+  }catch(e){ toast(e.message, true); }
+}
+function closeModal(id){
+  const el = $(id); if(el) el.style.display = 'none';
+  if(id === 'subscriptionPickerDialog'){ cmPickerOpen = false; cmPickerSelected = null; cmPickerNodes = null; }
+  if(id === 'confirmDialog') cmPendingDelete = null;
+  if(id === 'upstreamDialog'){ cmEditingUpstream = null; cmUpstreamForm = null; }
+}
+function getProxyBody(){ return null; }
+function saveProxy(){ return loadProxy(); }
 
 /* ---------------------------------------------------------------- 通知中心 */
 async function loadNotify(){

@@ -84,6 +84,19 @@ impl Default for ProxyEntry {
     }
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionTraffic {
+    #[serde(default)]
+    pub upload: u64,
+    #[serde(default)]
+    pub download: u64,
+    #[serde(default)]
+    pub total: u64,
+    #[serde(default)]
+    pub expires_at: i64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AirportSubscription {
@@ -97,6 +110,14 @@ pub struct AirportSubscription {
     pub user_agent: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default)]
+    pub node_count: u64,
+    #[serde(default)]
+    pub traffic: Option<SubscriptionTraffic>,
+    #[serde(default)]
+    pub fetched_at: Option<i64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
 }
 
 impl Default for AirportSubscription {
@@ -107,6 +128,10 @@ impl Default for AirportSubscription {
             url: String::new(),
             user_agent: String::new(),
             enabled: true,
+            node_count: 0,
+            traffic: None,
+            fetched_at: None,
+            last_error: None,
         }
     }
 }
@@ -361,7 +386,9 @@ pub fn validate_entry(p: &ProxyEntry) -> Result<(), String> {
 /// (the panel default proxy is for notifications, not for IMS transport).
 pub fn resolve_vowifi_proxy(pc: &ProxyConfig, country_code: &str) -> Option<ProxyEntry> {
     if !pc.vowifi_proxy_id.trim().is_empty() {
-        return find_proxy(pc, &pc.vowifi_proxy_id).cloned();
+        return find_proxy(pc, &pc.vowifi_proxy_id)
+            .filter(|proxy| proxy.enabled)
+            .cloned();
     }
     let country = country_code.trim().to_ascii_uppercase();
     if !country.is_empty() {
@@ -371,7 +398,9 @@ pub fn resolve_vowifi_proxy(pc: &ProxyConfig, country_code: &str) -> Option<Prox
             .find(|rule| rule.enabled && rule.country_code.eq_ignore_ascii_case(&country))
         {
             if let Some(proxy) = find_proxy(pc, &rule.upstream_proxy_id) {
-                return Some(proxy.clone());
+                if proxy.enabled {
+                    return Some(proxy.clone());
+                }
             }
         }
     }

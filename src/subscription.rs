@@ -61,7 +61,7 @@ const SUPPORTED_METHODS: [&str; 6] = [
 
 /// One node a subscription offered, as the panel hands it over.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 pub struct SubscriptionNode {
     /// Display name, taken from the link's fragment or the YAML `name`.
     pub name: String,
@@ -81,7 +81,7 @@ pub struct SubscriptionNode {
 /// identity and the enabled flag, which belong to the operator's choice), so the
 /// form is filled from this without another parse step.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 pub struct UpstreamProxyDraft {
     pub addr: String,
     pub kind: String,
@@ -105,7 +105,7 @@ pub struct UpstreamProxyDraft {
 
 /// The subscriber's quota, from the `subscription-userinfo` header.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 pub struct SubscriptionTraffic {
     pub upload: u64,
     pub download: u64,
@@ -172,7 +172,7 @@ impl SubscriptionReport {
 
 /// What one fetch produced. Cached in the process, never written to the config.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 pub struct SubscriptionSnapshot {
     /// Number of nodes the last fetch returned. Kept separately because a snapshot
     /// restored from the database carries the count but not the nodes themselves.

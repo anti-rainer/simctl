@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::net::Ipv6Addr;
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 use base64::Engine as _;
@@ -338,6 +340,265 @@ pub fn ensure_ap_running(cfg: &Config) {
     }
     // Dead or zombie hostapd: start a fresh one on the STA channel.
     let _ = restart_ap_hostapd(cfg, true);
+}
+
+const RADVD_CONF_PATH: &str = "/etc_rw/simctl_radvd.conf";
+const RADVD_PID_PATH: &str = "/tmp/simctl_radvd.pid";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct IfInet6 {
+    addr: String,
+    prefix_len: u8,
+    scope: String,
+    dev: String,
+}
+
+fn parse_if_inet6(raw: &str) -> Vec<IfInet6> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 6 {
+            continue;
+        }
+        let Some(addr) = ipv6_from_hex(parts[0]) else {
+            continue;
+        };
+        let prefix_len = u8::from_str_radix(parts[2], 16).unwrap_or(0);
+        out.push(IfInet6 {
+            addr,
+            prefix_len,
+            scope: parts[3].to_ascii_lowercase(),
+            dev: parts[5].to_string(),
+        });
+    }
+    out
+}
+
+fn ipv6_from_hex(hex: &str) -> Option<String> {
+    if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut groups = [0u16; 8];
+    for (idx, group) in groups.iter_mut().enumerate() {
+        *group = u16::from_str_radix(&hex[idx * 4..idx * 4 + 4], 16).ok()?;
+    }
+    Some(
+        Ipv6Addr::new(
+            groups[0], groups[1], groups[2], groups[3], groups[4], groups[5], groups[6], groups[7],
+        )
+        .to_string(),
+    )
+}
+
+fn prefix_64(addr: &str) -> Option<String> {
+    let ip: Ipv6Addr = addr.parse().ok()?;
+    let s = ip.segments();
+    Some(format!(
+        "{}/64",
+        Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0)
+    ))
+}
+
+fn upstream_ipv6_prefix(entries: &[IfInet6]) -> Option<String> {
+    entries
+        .iter()
+        .find(|entry| entry.dev == REPEATER_IFACE && entry.scope == "00" && entry.prefix_len == 64)
+        .and_then(|entry| prefix_64(&entry.addr))
+}
+
+fn br0_link_local(entries: &[IfInet6]) -> Option<String> {
+    entries
+        .iter()
+        .find(|entry| entry.dev == "br0" && entry.scope == "20")
+        .map(|entry| entry.addr.clone())
+}
+
+fn radvd_config(prefix: &str, rdnss: Option<&str>) -> String {
+    let mut out = format!(
+        "interface br0 {{\n    AdvSendAdvert on;\n    IgnoreIfMissing on;\n    AdvDefaultLifetime 1800;\n    MinRtrAdvInterval 30;\n    MaxRtrAdvInterval 100;\n    prefix {prefix} {{\n        AdvOnLink on;\n        AdvAutonomous on;\n        AdvRouterAddr off;\n        AdvValidLifetime 300;\n        AdvPreferredLifetime 120;\n    }};\n"
+    );
+    if let Some(dns) = rdnss {
+        out.push_str(&format!(
+            "    RDNSS {dns} {{\n        AdvRDNSSPreference 8;\n        AdvRDNSSOpen off;\n        AdvRDNSSLifetime 300;\n    }};\n"
+        ));
+    }
+    out.push_str("};\n");
+    out
+}
+
+fn read_pid(path: &str) -> Option<u32> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+}
+
+fn pid_alive(pid: u32, expected_comm: &str) -> bool {
+    let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+    if comm.trim() != expected_comm {
+        return false;
+    }
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    let state = stat
+        .rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .unwrap_or("");
+    !matches!(state, "Z" | "X" | "x")
+}
+
+fn our_radvd_pid() -> Option<u32> {
+    read_pid(RADVD_PID_PATH).filter(|pid| pid_alive(*pid, "radvd"))
+}
+
+fn other_radvd_running() -> bool {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str() else {
+            continue;
+        };
+        if !pid.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid_num) = pid.parse::<u32>() else {
+            continue;
+        };
+        if !pid_alive(pid_num, "radvd") {
+            continue;
+        }
+        let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        let cmdline = String::from_utf8_lossy(&cmdline);
+        if !cmdline.contains("simctl_radvd.conf") {
+            return true;
+        }
+    }
+    false
+}
+
+fn write_proc(path: &str, value: &str) {
+    let _ = fs::write(path, format!("{value}\n"));
+}
+
+fn add_ndp_proxy_entries() {
+    let Ok(output) = Command::new("ip")
+        .args(["-6", "neigh", "show", "dev", "br0"])
+        .output()
+    else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let Some(addr) = line.split_whitespace().next() else {
+            continue;
+        };
+        if !addr.contains(':')
+            || addr.starts_with("fe80")
+            || addr.starts_with("ff")
+            || addr == "any"
+        {
+            continue;
+        }
+        let _ = Command::new("ip")
+            .args(["-6", "neigh", "add", "proxy", addr, "dev", REPEATER_IFACE])
+            .status();
+    }
+}
+
+fn flush_ndp_proxy_entries() {
+    let Ok(output) = Command::new("ip")
+        .args(["-6", "neigh", "show", "proxy", "dev", REPEATER_IFACE])
+        .output()
+    else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let Some(addr) = line.split_whitespace().next() else {
+            continue;
+        };
+        if !addr.contains(':') {
+            continue;
+        }
+        let _ = Command::new("ip")
+            .args(["-6", "neigh", "del", "proxy", addr, "dev", REPEATER_IFACE])
+            .status();
+    }
+}
+
+fn cleanup_our_radvd() {
+    if let Some(pid) = our_radvd_pid() {
+        let _ = Command::new("kill").arg(pid.to_string()).status();
+    }
+    let _ = fs::remove_file(RADVD_PID_PATH);
+    let _ = fs::remove_file(RADVD_CONF_PATH);
+}
+
+/// Bridge the repeater's upstream IPv6 prefix to hotspot clients.
+///
+/// The stock kernel has IPv6 forwarding but no NAT66; clients get SLAAC
+/// addresses from the upstream /64 via radvd, and the proxy-NDP entries on the
+/// STA interface make the upstream router resolve those addresses to this
+/// device. `accept_ra=2` is required because Linux ignores Router
+/// Advertisements while forwarding is enabled.
+pub fn ensure_ipv6_passthrough(cfg: &Config) {
+    let rcfg = load_repeater_config(cfg);
+    if !rcfg.enabled || rcfg.ssid.trim().is_empty() || !get_repeater_status(cfg).connected {
+        cleanup_our_radvd();
+        flush_ndp_proxy_entries();
+        return;
+    }
+    write_proc(
+        &format!("/proc/sys/net/ipv6/conf/{REPEATER_IFACE}/accept_ra"),
+        "2",
+    );
+    write_proc(
+        &format!("/proc/sys/net/ipv6/conf/{REPEATER_IFACE}/forwarding"),
+        "1",
+    );
+    write_proc("/proc/sys/net/ipv6/conf/br0/forwarding", "1");
+    write_proc("/proc/sys/net/ipv6/conf/all/forwarding", "1");
+    let Ok(raw) = fs::read_to_string("/proc/net/if_inet6") else {
+        return;
+    };
+    let entries = parse_if_inet6(&raw);
+    let Some(prefix) = upstream_ipv6_prefix(&entries) else {
+        cleanup_our_radvd();
+        flush_ndp_proxy_entries();
+        return;
+    };
+    let rdnss = br0_link_local(&entries);
+    let conf = radvd_config(&prefix, rdnss.as_deref());
+    let current = fs::read_to_string(RADVD_CONF_PATH).unwrap_or_default();
+    let ours = our_radvd_pid();
+    if ours.is_none() || current != conf {
+        if other_radvd_running() {
+            return;
+        }
+        cleanup_our_radvd();
+        if fs::write(RADVD_CONF_PATH, &conf).is_err() {
+            return;
+        }
+        // radvd refuses a config file writable by group/other; /tmp is umask 0.
+        let _ = fs::set_permissions(RADVD_CONF_PATH, fs::Permissions::from_mode(0o644));
+        let cmd = format!(
+            "/bin/radvd -d 3 -C {} -p {} >/dev/null 2>&1 &",
+            RADVD_CONF_PATH, RADVD_PID_PATH
+        );
+        let _ = Command::new("sh").arg("-c").arg(cmd).status();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+    write_proc(
+        &format!("/proc/sys/net/ipv6/conf/{REPEATER_IFACE}/proxy_ndp"),
+        "1",
+    );
+    add_ndp_proxy_entries();
+}
+
+/// Stop the IPv6 repeater pieces when the uplink is disconnected.
+pub fn cleanup_ipv6_passthrough() {
+    cleanup_our_radvd();
+    flush_ndp_proxy_entries();
 }
 
 fn list_clients(cfg: &Config) -> Vec<WifiClient> {
@@ -839,6 +1100,7 @@ pub fn connect_repeater(cfg: &Config, req: &RepeaterConfig) -> Result<RepeaterSt
     // The STA association stops AP beacons and forces the single radio channel;
     // restart hostapd on the same channel so the hotspot is visible again.
     resync_ap_after_sta_event(cfg);
+    ensure_ipv6_passthrough(cfg);
 
     Ok(get_repeater_status(cfg))
 }
@@ -865,6 +1127,7 @@ pub fn disconnect_repeater(cfg: &Config) -> Result<RepeaterStatus, String> {
     let _ = Command::new("sh").args(["-c", &cleanup]).status();
 
     resync_ap_after_sta_event(cfg);
+    cleanup_ipv6_passthrough();
 
     Ok(get_repeater_status(cfg))
 }
@@ -888,6 +1151,8 @@ fn render_udhcpc_hook(prefer_wifi: bool, lease_path: &str) -> String {
              [ -n \"$subnet\" ] && NM=\"netmask $subnet\"\n\
              ifconfig \"$interface\" \"$ip\" $NM up\n\
              echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true\n\
+             echo 2 > /proc/sys/net/ipv6/conf/\"$interface\"/accept_ra 2>/dev/null || true\n\
+             echo 1 > /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null || true\n\
              iptables -t nat -D POSTROUTING -o \"$interface\" -j MASQUERADE 2>/dev/null || true\n\
              iptables -t nat -A POSTROUTING -o \"$interface\" -j MASQUERADE\n\
              GW=\"\"\n\
@@ -1087,11 +1352,32 @@ mod tests {
     }
 
     #[test]
+    fn parses_upstream_ipv6_prefix_and_builds_radvd_config() {
+        let sample = "20010db8000100020000000000000001 03 40 00 80 wlan0-vxd\n\
+fe8000000000000000000000000000ab 03 40 20 80 wlan0-vxd\n\
+fe800000000000005c7daefffe91bfb7 04 40 20 80 br0\n";
+        let entries = parse_if_inet6(sample);
+        assert_eq!(entries.len(), 3);
+        let prefix = upstream_ipv6_prefix(&entries).expect("global prefix");
+        assert_eq!(prefix, "2001:db8:1:2::/64");
+        let rdnss = br0_link_local(&entries).expect("br0 link-local");
+        assert_eq!(rdnss, "fe80::5c7d:aeff:fe91:bfb7");
+        let conf = radvd_config(&prefix, Some(&rdnss));
+        assert!(conf.contains("prefix 2001:db8:1:2::/64"));
+        assert!(conf.contains("AdvAutonomous on"));
+        assert!(conf.contains("RDNSS fe80::5c7d:aeff:fe91:bfb7"));
+        assert!(conf.contains("interface br0"));
+        assert!(upstream_ipv6_prefix(&entries[1..]).is_none());
+    }
+
+    #[test]
     fn dhcp_hook_lives_on_exec_path_and_enables_forwarding_and_dns() {
         assert!(!UDHCPC_HOOK_PATH.starts_with("/tmp/"));
         let hook = render_udhcpc_hook(true, "/tmp/simctl_vxd_lease.json");
         assert!(hook.starts_with("#!/bin/sh\n"));
         assert!(hook.contains("echo 1 > /proc/sys/net/ipv4/ip_forward"));
+        assert!(hook.contains("accept_ra"));
+        assert!(hook.contains("/proc/sys/net/ipv6/conf/all/forwarding"));
         assert!(hook.contains("> /etc_rw/resolv.conf"));
         assert!(hook.contains("> /etc_rw/dnsmasq.conf"));
         assert!(hook.contains("nameserver 223.5.5.5"));

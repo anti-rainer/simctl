@@ -6,6 +6,7 @@ mod at;
 mod calls;
 mod carrier;
 mod config;
+mod country;
 mod demo;
 mod device_state;
 mod e911;
@@ -262,6 +263,7 @@ async fn run_server(cfg: Config) {
                 std::thread::sleep(std::time::Duration::from_secs(2));
                 loop {
                     wifi::ensure_ap_running(&cfg_ap);
+                    wifi::ensure_ipv6_passthrough(&cfg_ap);
                     std::thread::sleep(std::time::Duration::from_secs(10));
                 }
             });
