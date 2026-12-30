@@ -112,23 +112,11 @@ pub fn apply_config(cfg: &Config, req: &WifiConfig) -> Result<WifiStatus, String
             .map_err(|e| format!("Failed to update hostapd.conf: {}", e))?;
     }
 
-    // Apply immediately via hostapd restart / radio toggle
-    let _ = Command::new("sh")
-        .arg("-c")
-        .arg("killall hostapd 2>/dev/null; sleep 1")
-        .status();
-
-    if req.enabled {
-        let _ = Command::new("sh")
-            .arg("-c")
-            .arg(format!(
-                "ifconfig wlan0 up 2>/dev/null; /bin/hostapd -B {} >/dev/null 2>&1 &",
-                cfg.hostapd_conf_path
-            ))
-            .status();
-    } else {
-        let _ = Command::new("ifconfig").args(["wlan0", "down"]).status();
-    }
+    // Apply immediately via hostapd restart / radio toggle.
+    // AIC8800 has one channel context: while the repeater STA is associated the
+    // AP must use the STA channel, and a fresh hostapd start is also what
+    // restores beacons after a STA scan/assoc stopped them.
+    restart_ap_hostapd(cfg, req.enabled)?;
 
     Ok(get_status(cfg))
 }
@@ -192,6 +180,92 @@ fn patch_hostapd_conf(orig: &str, req: &WifiConfig, is_open: bool) -> String {
     }
 
     lines.join("\n") + "\n"
+}
+
+const RUNTIME_HOSTAPD_CONF: &str = "/tmp/simctl_hostapd.conf";
+
+fn sta_channel() -> Option<u8> {
+    let raw = wpa_cli(&["status"]).ok()?;
+    if !raw.lines().any(|l| l.trim() == "wpa_state=COMPLETED") {
+        return None;
+    }
+    let freq = raw
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("freq="))?
+        .trim()
+        .parse::<u32>()
+        .ok()?;
+    if (2412..=2472).contains(&freq) && (freq - 2407) % 5 == 0 {
+        Some(((freq - 2407) / 5) as u8)
+    } else {
+        None
+    }
+}
+
+fn write_runtime_hostapd_conf(cfg: &Config, channel: Option<u8>) -> Result<String, String> {
+    let Some(ch) = channel else {
+        let _ = fs::remove_file(RUNTIME_HOSTAPD_CONF);
+        return Ok(cfg.hostapd_conf_path.clone());
+    };
+    let orig = fs::read_to_string(&cfg.hostapd_conf_path)
+        .map_err(|e| format!("read hostapd.conf: {}", e))?;
+    let mut out = String::new();
+    let mut saw_channel = false;
+    for line in orig.lines() {
+        if line.trim_start().starts_with("channel=") {
+            out.push_str(&format!("channel={}\n", ch));
+            saw_channel = true;
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if !saw_channel {
+        out.push_str(&format!("channel={}\n", ch));
+    }
+    fs::write(RUNTIME_HOSTAPD_CONF, out)
+        .map_err(|e| format!("write runtime hostapd.conf: {}", e))?;
+    Ok(RUNTIME_HOSTAPD_CONF.to_string())
+}
+
+fn restart_ap_hostapd(cfg: &Config, enabled: bool) -> Result<(), String> {
+    let _ = Command::new("killall").arg("hostapd").status();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    if !enabled {
+        let _ = Command::new("ifconfig").args(["wlan0", "down"]).status();
+        return Ok(());
+    }
+    let conf_path = write_runtime_hostapd_conf(cfg, sta_channel())?;
+    let cmd = format!(
+        "ifconfig wlan0 up 2>/dev/null; /bin/hostapd -B {} >/dev/null 2>&1 &",
+        conf_path
+    );
+    let _ = Command::new("sh").arg("-c").arg(cmd).status();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    Ok(())
+}
+
+/// Restore AP beacons and channel alignment after any STA scan/connect event.
+fn resync_ap_after_sta_event(cfg: &Config) {
+    let enabled = nv_get("wifiEnabled").map(|v| v == "1").unwrap_or(true);
+    if !enabled {
+        return;
+    }
+    let has_ssid = fs::read_to_string(&cfg.hostapd_conf_path)
+        .map(|conf| {
+            conf.lines().any(|l| {
+                l.trim_start()
+                    .strip_prefix("ssid=")
+                    .is_some_and(|v| !v.trim().is_empty())
+            })
+        })
+        .unwrap_or(false);
+    if !has_ssid {
+        return;
+    }
+    if let Err(e) = restart_ap_hostapd(cfg, true) {
+        eprintln!("[simctl wifi] resync AP failed: {}", e);
+    }
 }
 
 fn list_clients(cfg: &Config) -> Vec<WifiClient> {
@@ -563,7 +637,7 @@ pub fn get_repeater_status(cfg: &Config) -> RepeaterStatus {
     st
 }
 
-pub fn scan_repeater() -> Result<Vec<ScannedAp>, String> {
+pub fn scan_repeater(cfg: &Config) -> Result<Vec<ScannedAp>, String> {
     let was_running = wpa_is_alive();
     if !was_running {
         ensure_vxd_ready()?;
@@ -598,6 +672,9 @@ pub fn scan_repeater() -> Result<Vec<ScannedAp>, String> {
             .args([REPEATER_IFACE, "down"])
             .status();
     }
+
+    // A scan on this radio stops the AP beacons; bring the AP back on the right channel.
+    resync_ap_after_sta_event(cfg);
 
     Ok(parse_scan_results(&raw))
 }
@@ -687,6 +764,10 @@ pub fn connect_repeater(cfg: &Config, req: &RepeaterConfig) -> Result<RepeaterSt
         }
     }
 
+    // The STA association stops AP beacons and forces the single radio channel;
+    // restart hostapd on the same channel so the hotspot is visible again.
+    resync_ap_after_sta_event(cfg);
+
     Ok(get_repeater_status(cfg))
 }
 
@@ -710,6 +791,8 @@ pub fn disconnect_repeater(cfg: &Config) -> Result<RepeaterStatus, String> {
         ifn = REPEATER_IFACE
     );
     let _ = Command::new("sh").args(["-c", &cleanup]).status();
+
+    resync_ap_after_sta_event(cfg);
 
     Ok(get_repeater_status(cfg))
 }

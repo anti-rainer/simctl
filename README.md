@@ -16,7 +16,7 @@ Single-device management console for **24 MB RAM ZTE U10S / F32 Pro (`ZX297520V3
 - **Call Center**: missed/rejected/answered/dialed call log from the IMS engine with delete/clear and jump-to-SMS.
 - **Proxy Center**: upstream SOCKS5 / HTTP CONNECT proxies with latency test and default selection, plus a LAN-local outbound HTTP CONNECT + SOCKS5 proxy with optional auth.
 - **Notification Center**: Feishu, Bark, Telegram, WeCom, DingTalk, PushPlus and Webhook channels, each with event subscriptions, title prefix, proxy selection, certificate override, test button, and recent delivery log.
-- **Wi-Fi 6 Hotspot & STA+AP Repeater (`wlan0-vxd`)**: scan/connect, `wpa_supplicant` + `udhcpc` + NAT, Wi-Fi-first routing with cellular failover, persistent auto-reconnect. F32 Pro fixes: DHCP hook moved to `/mnt/userdata` (its `/tmp` is `noexec`), `ip_forward` enabled at boot, wait for `wlan0-vxd` before connecting, `223.5.5.5` as the relayed DHCP fallback DNS, and ACS restricted to channels 1-11 so the SSID stays visible to clients that do not scan channel 13.
+- **Wi-Fi 6 Hotspot & STA+AP Repeater (`wlan0-vxd`)**: scan/connect, `wpa_supplicant` + `udhcpc` + NAT, Wi-Fi-first routing with cellular failover, persistent auto-reconnect. F32 Pro fixes: DHCP hook moved to `/mnt/userdata` (its `/tmp` is `noexec`), `ip_forward` enabled at boot, wait for `wlan0-vxd` before connecting, `223.5.5.5` as the relayed DHCP fallback DNS, ACS restricted to channels 1-11, and after STA scans/connects the AP is restarted on the STA's channel (AIC8800 has a single channel context and stops AP beacons during STA activity).
 - **System Tools**: memory/zram monitor, battery telemetry when present, AT debug console, reboot.
 
 ## One-Click Install on ZTE U10S / F32 Pro

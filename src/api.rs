@@ -839,7 +839,8 @@ async fn repeater_scan_handler(State(st): State<AppState>) -> impl IntoResponse 
             Json(json!({ "ok": true, "aps": d.scan_repeater() })),
         );
     }
-    match tokio::task::spawn_blocking(wifi::scan_repeater).await {
+    let cfg_scan = st.cfg.clone();
+    match tokio::task::spawn_blocking(move || wifi::scan_repeater(&cfg_scan)).await {
         Ok(Ok(aps)) => (StatusCode::OK, Json(json!({ "ok": true, "aps": aps }))),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),

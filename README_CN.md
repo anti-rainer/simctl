@@ -44,7 +44,7 @@
 ### 5. Wi-Fi 6 热点、Wi-Fi 中继（STA+AP）与系统工具
 - **Wi-Fi 中继（并发 `wlan0-vxd`）**：扫描附近 2.4GHz Wi-Fi（UTF-8 SSID 解码）、一键连接（自动派生 MAC、`wpa_supplicant` + `udhcpc` + `iptables` NAT）、可优先走 Wi-Fi 中继上网（蜂窝 `wan1` metric 20 热备），支持配置持久化与开机自动重连。
 - **F32 Pro 兼容修复**：`udhcpc` 钩子改放 `/mnt/userdata`（F32 Pro 的 `/tmp` 是 `noexec`）、启动脚本打开 `ip_forward`、连接前轮询等待 `wlan0-vxd` 就绪，解决冷启动中继失败与「连上无网」问题；中继 DHCP 的备用 DNS 固定为 `223.5.5.5`。
-- **AIC8800 Wi-Fi 6 热点**：开关、SSID / 密码、WPA2/开放、信道、最大人数、隐藏 SSID、802.11ax 与实时客户端列表；自动信道（channel=0）限制在 1-11，避免落到部分手机扫不到的 13 信道。
+- **AIC8800 Wi-Fi 6 热点**：开关、SSID / 密码、WPA2/开放、信道、最大人数、隐藏 SSID、802.11ax 与实时客户端列表；自动信道（channel=0）限制在 1-11。F32 Pro 的 AIC8800 只有一个信道上下文，且 STA 扫描/关联会停止 AP 信标：中继连接后会自动把热点切到 STA 同信道并重启 hostapd 恢复信标，扫描/断开后也会重新拉起热点。
 - `UPM6910` 电池遥测（无电池机型自动忽略）、RAM + zram 监控、AT 调试控制台与设备重启。
 
 ---
