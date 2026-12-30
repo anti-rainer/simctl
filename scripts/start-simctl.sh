@@ -32,27 +32,9 @@ for p in $(ps | awk '/\/zfota\/simctl/{print $1}'); do kill "$p" 2>/dev/null || 
 for p in $(ps | awk '/\/zfota\/u10s-ims|\/zfota\/u10s-vowifi/{print $1}'); do kill "$p" 2>/dev/null || true; done
 sleep 1
 
-# Start SimCtl Rust Axum console (self-daemonizes with fork+setsid)
+# Start SimCtl Rust Axum console (self-daemonizes with fork+setsid).
+# simctl owns the IMS engine lifecycle so it can pass carrier-profile values
+# (PLMN width, APN, ePDG) resolved from the carrier repository.
 if [ -x /zfota/simctl ]; then
     /zfota/simctl --listen "0.0.0.0:${PORT}" --at "$AT_DEV" --ims-at "$IMS_AT" --ims-bin /zfota/u10s-ims --daemon </dev/null >/tmp/simctl.log 2>&1
-fi
-
-# Start pure-software VoLTE/VoWiFi IMS engine unless disabled in /mnt/userdata/simctl_ims.json
-IMS_MODE="auto"
-if [ -f /mnt/userdata/simctl_ims.json ]; then
-    if grep -q '"mode"[[:space:]]*:[[:space:]]*"off"' /mnt/userdata/simctl_ims.json; then
-        IMS_MODE="off"
-    elif grep -q '"mode"[[:space:]]*:[[:space:]]*"volte"' /mnt/userdata/simctl_ims.json; then
-        IMS_MODE="volte"
-    elif grep -q '"mode"[[:space:]]*:[[:space:]]*"vowifi"' /mnt/userdata/simctl_ims.json; then
-        IMS_MODE="vowifi"
-    fi
-fi
-
-if [ "$IMS_MODE" != "off" ] && [ -x /zfota/u10s-ims ]; then
-    [ "${SIMCTL_NOW:-0}" = "1" ] || sleep 4
-    /zfota/u10s-ims --mode "$IMS_MODE" --at "$IMS_AT" --apn ims --cid 2 --iface wan2 \
-        --log /mnt/userdata/vowifi_sms.log --call-log /mnt/userdata/simctl_calls.log \
-        --status /tmp/vowifi_status.json --outbox /tmp/u10s-ims.outbox --daemon \
-        </dev/null >/tmp/u10s-ims.log 2>&1
 fi

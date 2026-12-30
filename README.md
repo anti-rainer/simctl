@@ -10,12 +10,12 @@ Single-device management console for **24 MB RAM ZTE U10S / F32 Pro (`ZX297520V3
 
 - **eSIM (GSMA SGP.22 LPA)**: chip info (EID, NVRAM, firmware), zero-reboot hot switching (`SW=91XX` STK Refresh), batch notification reporting with retry, force-remove, and live HTTPS SM-DP+ download.
 - **Cellular**: operator/PLMN, band lock, APN, DNS, `AT+COPS=?` scanning, flight/data switches, live traffic counters.
-- **Pure-Software VoLTE + VoWiFi (`ims-engine/`)**: user-space cellular VoLTE SMS over `cid=2` `wan2` IPv6 with `SOCK_RAW IPPROTO_ESP` IPsec, plus VoWiFi IKEv2/EAP-AKA fallback. Incoming calls are logged to `--call-log` and answered with `486 Busy Here` (no audio path on these devices). The engine no longer posts webhooks itself.
+- **Pure-Software VoLTE + VoWiFi (`ims-engine/`)**: user-space cellular VoLTE SMS over `cid=2` `wan2` IPv6 with `SOCK_RAW IPPROTO_ESP` IPsec, plus VoWiFi IKEv2/EAP-AKA fallback. Carrier profiles come from the `anti-rainer/ios-carrier-profiles` repository (accelerator-first download, cached, HTTP `Date` clock calibration on RTC-less devices); the control center switches modes with capsule buttons and never asks for ePDG/APN. Incoming calls are logged to `--call-log` and answered with `486 Busy Here` (no audio path on these devices).
 - **SMS Center**: conversation threads, unread counts, search, soft delete/clear, OTP one-click copy, IMS-first or modem `AT+CMGS` sending (GSM-7 / UCS-2), stock `zte_mifi` hot re-init (`0x1009`).
 - **Call Center**: missed/rejected/answered/dialed call log from the IMS engine with delete/clear and jump-to-SMS.
 - **Proxy Center**: upstream SOCKS5 / HTTP CONNECT proxies with latency test and default selection, plus a LAN-local outbound HTTP CONNECT + SOCKS5 proxy with optional auth.
 - **Notification Center**: Feishu, Bark, Telegram, WeCom, DingTalk, PushPlus and Webhook channels, each with event subscriptions, title prefix, proxy selection, certificate override, test button, and recent delivery log.
-- **Wi-Fi 6 Hotspot & STA+AP Repeater (`wlan0-vxd`)**: scan/connect, `wpa_supplicant` + `udhcpc` + NAT, Wi-Fi-first routing with cellular failover, persistent auto-reconnect. F32 Pro fixes: DHCP hook moved to `/mnt/userdata` (its `/tmp` is `noexec`), `ip_forward` enabled at boot, and wait for `wlan0-vxd` before connecting.
+- **Wi-Fi 6 Hotspot & STA+AP Repeater (`wlan0-vxd`)**: scan/connect, `wpa_supplicant` + `udhcpc` + NAT, Wi-Fi-first routing with cellular failover, persistent auto-reconnect. F32 Pro fixes: DHCP hook moved to `/mnt/userdata` (its `/tmp` is `noexec`), `ip_forward` enabled at boot, wait for `wlan0-vxd` before connecting, and `223.5.5.5` as the relayed DHCP fallback DNS.
 - **System Tools**: memory/zram monitor, battery telemetry when present, AT debug console, reboot.
 
 ## One-Click Install on ZTE U10S / F32 Pro
@@ -75,7 +75,8 @@ cargo run -- --demo --listen 127.0.0.1:9090
 - [`src/calls.rs`](src/calls.rs) — Call center log parsing and delete state
 - [`src/proxy.rs`](src/proxy.rs) — Upstream proxy config/test and local LAN outbound proxy
 - [`src/notify.rs`](src/notify.rs) — Notification channels, proxy routing, delivery status
-- [`src/ims.rs`](src/ims.rs) — `u10s-ims` lifecycle with stage/error reporting
+- [`src/carrier.rs`](src/carrier.rs) — Carrier repository (accelerator-first download, selector/bundle resolution, cache, clock calibration)
+- [`src/ims.rs`](src/ims.rs) — `u10s-ims` lifecycle with resolved MCC/MNC/APN/ePDG injection
 - [`src/wifi.rs`](src/wifi.rs) — Wi-Fi 6 AP and `wlan0-vxd` repeater (with F32 Pro fixes)
 - [`web/index.html`](web/index.html) — Self-contained sidebar Web App
 - [`ims-engine/`](ims-engine) — Pure-C VoLTE + VoWiFi engine

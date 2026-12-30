@@ -102,6 +102,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 .btn.warn{background:var(--amber-soft);color:var(--amber);border-color:rgba(245,158,11,.35)}
 .btn.danger{background:var(--red-soft);color:var(--red);border-color:rgba(239,68,68,.35)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+.caps{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
+.cap{background:var(--panel2);border:1px solid var(--border);color:var(--muted);padding:9px 17px;border-radius:999px;cursor:pointer;font-size:12.5px;font-weight:700;transition:.15s;min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.cap:hover{border-color:var(--accent);color:var(--text)}
+.cap.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.cap:disabled{opacity:.5;cursor:not-allowed}
 .actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center;min-width:0;max-width:100%}
 
 /* Toggle Switch Tiles */
@@ -464,28 +469,30 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-h"><h2>📞 纯软件 VoLTE / VoWiFi 引擎配置</h2></div>
-          <div class="frow">
-            <div>
-              <label class="lbl">传输模式</label>
-              <select id="imsMode">
-                <option value="auto">Auto（蜂窝 VoLTE 优先，失败自动回退 VoWiFi）</option>
-                <option value="volte">仅蜂窝 VoLTE（wan2 免费 ims 通道）</option>
-                <option value="vowifi">仅 VoWiFi（IKEv2 + ePDG）</option>
-                <option value="off">关闭 IMS 服务</option>
-              </select>
-            </div>
-            <div><label class="lbl">IMS APN</label><input id="imsApn" value="ims"></div>
-            <div>
-              <label class="lbl">PDN CID / 网卡</label>
-              <div style="display:flex;gap:6px;min-width:0"><input id="imsCid" type="number" value="2" style="width:72px;flex-shrink:0"><input id="imsIface" value="wan2" style="flex:1;min-width:0"></div>
+        <div class="g2">
+          <div class="card">
+            <div class="card-h"><h2>传输模式</h2><span class="badge" id="imsModeBadge">--</span></div>
+            <div class="caps" id="imsModeCaps">
+              <button class="cap" data-mode="auto" onclick="setImsMode('auto')">自动</button>
+              <button class="cap" data-mode="volte" onclick="setImsMode('volte')">VoLTE</button>
+              <button class="cap" data-mode="vowifi" onclick="setImsMode('vowifi')">VoWiFi</button>
+              <button class="cap" data-mode="off" onclick="setImsMode('off')">关闭</button>
             </div>
           </div>
-          <div class="frow">
-            <div><label class="lbl">自定义 ePDG（留空按 SIM 自动推导）</label><input id="imsEpdg" placeholder="epdg.epc.mncXXX.mccXXX.pub.3gppnetwork.org"></div>
+
+          <div class="card">
+            <div class="card-h">
+              <h2>运营商配置</h2>
+              <div class="actions"><button class="btn" id="btnCarrierRefresh" onclick="refreshCarrier()">更新</button></div>
+            </div>
+            <div class="kv"><span>运营商</span><strong id="carrierName">--</strong></div>
+            <div class="kv"><span>PLMN</span><span class="mono" id="carrierPlmn">--</span></div>
+            <div class="kv"><span>配置</span><span class="mono" id="carrierProfile">--</span></div>
+            <div class="kv"><span>ePDG</span><span class="mono" id="carrierEpdg">--</span></div>
+            <div class="kv"><span>来源</span><span id="carrierSource">--</span></div>
+            <div class="kv"><span>更新</span><span id="carrierUpdated">--</span></div>
+            <div class="kpi-sub" id="carrierNote"></div>
           </div>
-          <button class="btn primary" onclick="saveIms()">应用配置并重启 IMS</button>
         </div>
 
         <div class="card">
@@ -1114,28 +1121,81 @@ async function reinitSms(){
   try{ const r = await api('/api/sms/reinit', {method:'POST'}); toast(r.message||'已热恢复'); } catch(e){ toast(e.message, true); }
 }
 
+let imsCurrentMode = 'auto', carrierAutoTried = false;
+function imsModeLabel(mode){ return {auto:'自动',volte:'VoLTE',vowifi:'VoWiFi',off:'关闭'}[mode] || mode || '--'; }
+function renderImsMode(mode, running){
+  imsCurrentMode = mode || 'auto';
+  document.querySelectorAll('#imsModeCaps .cap').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === imsCurrentMode);
+    b.disabled = false;
+  });
+  const badge = $('imsModeBadge');
+  badge.textContent = running ? imsModeLabel(imsCurrentMode) : '已停止';
+  badge.className = 'badge ' + (running ? 'green' : (imsCurrentMode === 'off' ? '' : 'amber'));
+}
+function renderCarrier(c){
+  if(!c){
+    $('carrierName').textContent = '--'; $('carrierPlmn').textContent = '--';
+    $('carrierProfile').textContent = '--'; $('carrierEpdg').textContent = '--';
+    $('carrierSource').textContent = '--'; $('carrierUpdated').textContent = '--';
+    $('carrierNote').textContent = '';
+    return;
+  }
+  $('carrierName').textContent = (c.profileName || c.profileId || '--') + (c.iso ? ' · ' + c.iso : '');
+  $('carrierPlmn').textContent = (c.mcc && c.mnc) ? `${c.mcc} / ${c.mnc} (${c.plmn})` : (c.plmn || '--');
+  $('carrierProfile').textContent = c.profileId || '--';
+  $('carrierEpdg').textContent = c.epdg || '--';
+  const srcMap = {repository:'仓库', cache:'缓存', standard:'标准 3GPP'};
+  const viaMap = {accelerator:'加速', primary:'直连', 'accelerator+primary':'加速+直连', cache:'缓存', generated:'推导'};
+  $('carrierSource').textContent = `${srcMap[c.source] || c.source || '--'}${c.fetchedVia ? ' · ' + (viaMap[c.fetchedVia] || c.fetchedVia) : ''}`;
+  $('carrierUpdated').textContent = c.resolvedTs ? new Date(c.resolvedTs * 1000).toLocaleString('zh-CN') : '--';
+  $('carrierNote').textContent = c.note || '';
+}
+function renderImsStatus(ims, cfg){
+  ims = ims || {}; cfg = cfg || ims.config || {};
+  const mode = cfg.mode || ims.mode || 'auto';
+  $('imsModeVal').textContent = `${imsModeLabel(ims.mode || mode)} · ${ims.state || 'stopped'}`;
+  $('imsPidVal').textContent = `PID ${ims.pid || '--'}`;
+  $('imsRssVal').textContent = `引擎常驻内存 ${ims.rssKb || 0} KB`;
+  $('imsStageVal').textContent = `阶段 ${ims.stage || ims.state || '--'}`;
+  $('imsErrorVal').textContent = ims.error || '';
+  $('imsNumVal').textContent = ims.msisdn ? maskStr(ims.msisdn, 4) : '(未注册)';
+  $('imsSmsCnt').textContent = ims.smsCount || 0;
+  $('imsIp6Val').textContent = maskStr(ims.ipv6, 6);
+  $('imsPcscfVal').textContent = 'P-CSCF: ' + maskStr(ims.pcscf, 6);
+  renderImsMode(mode, !!ims.running);
+  $('imsLog').textContent = (ims.logTail && ims.logTail.length) ? ims.logTail.join('\n') : '(暂无日志)';
+}
 async function loadIms(){
   try{
-    const d = await api('/api/ims'); const ims = d.ims || {}, cfg = ims.config || {};
-    $('imsModeVal').textContent = `${(ims.mode||'--').toUpperCase()} · ${ims.state||'stopped'}`;
-    $('imsPidVal').textContent = `PID ${ims.pid||'--'}`;
-    $('imsRssVal').textContent = `引擎常驻内存 ${ims.rssKb||0} KB`;
-    $('imsStageVal').textContent = `阶段 ${ims.stage || ims.state || '--'}`;
-    $('imsErrorVal').textContent = ims.error || '';
-    $('imsNumVal').textContent = ims.msisdn ? maskStr(ims.msisdn, 4) : '(未注册)';
-    $('imsSmsCnt').textContent = ims.smsCount || 0;
-    $('imsIp6Val').textContent = maskStr(ims.ipv6, 6);
-    $('imsPcscfVal').textContent = 'P-CSCF: ' + maskStr(ims.pcscf, 6);
-    $('imsMode').value = cfg.mode || 'auto'; $('imsApn').value = cfg.apn || 'ims';
-    $('imsCid').value = cfg.cid || 2; $('imsIface').value = cfg.iface || 'wan2';
-    $('imsEpdg').value = cfg.epdg || '';
-    $('imsLog').textContent = (ims.logTail&&ims.logTail.length) ? ims.logTail.join('\n') : '(暂无日志)';
+    const d = await api('/api/ims');
+    renderImsStatus(d.ims || {}, (d.ims || {}).config);
+    renderCarrier(d.carrier);
+    if(!d.carrier && !carrierAutoTried){ carrierAutoTried = true; refreshCarrier(true); }
   }catch(e){ toast(e.message, true); }
 }
-async function saveIms(){
-  const body = {mode:$('imsMode').value, apn:$('imsApn').value.trim()||'ims', cid:Number($('imsCid').value)||2, iface:$('imsIface').value.trim()||'wan2', epdg:$('imsEpdg').value.trim()};
-  try{ await api('/api/ims', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); toast('IMS 配置已应用'); setTimeout(()=>{loadIms();loadOverview();},1500); }
-  catch(e){ toast(e.message, true); }
+async function setImsMode(mode){
+  document.querySelectorAll('#imsModeCaps .cap').forEach(b => b.disabled = true);
+  try{
+    const d = await api('/api/ims', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
+    renderImsStatus(d.ims || {}, (d.ims || {}).config);
+    if(d.carrier) renderCarrier(d.carrier);
+    toast('已切换到 ' + imsModeLabel(mode));
+    loadOverview();
+  }catch(e){ toast(e.message, true); renderImsMode(imsCurrentMode); }
+}
+async function refreshCarrier(silent){
+  const btn = $('btnCarrierRefresh');
+  btn.disabled = true; btn.textContent = '更新中';
+  try{
+    const d = await api('/api/ims/carrier/refresh', {method:'POST'});
+    renderCarrier(d.carrier);
+    if(!silent) toast('运营商配置已更新' + (d.carrier && d.carrier.profileName ? ': ' + d.carrier.profileName : ''));
+    if(d.ims) renderImsStatus(d.ims, (d.ims || {}).config);
+    loadOverview();
+    setTimeout(loadIms, d.restarted ? 1200 : 80);
+  }catch(e){ if(!silent) toast(e.message, true); }
+  finally{ btn.disabled = false; btn.textContent = '更新'; document.querySelectorAll('#imsModeCaps .cap').forEach(b => b.disabled = false); }
 }
 
 async function loadWifi(){

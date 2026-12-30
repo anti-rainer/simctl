@@ -4,6 +4,7 @@
 mod api;
 mod at;
 mod calls;
+mod carrier;
 mod config;
 mod demo;
 mod euicc;
@@ -250,9 +251,59 @@ async fn run_server(cfg: Config) {
         let cfg_ims = state.cfg.clone();
         tokio::spawn(async move {
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                tokio::time::sleep(tokio::time::Duration::from_secs(10)).await;
                 let cfg_try = cfg_ims.clone();
                 let _ = tokio::task::spawn_blocking(move || ims::ensure_running(&cfg_try)).await;
+            }
+        });
+
+        // Carrier repository refresh: resolve the SIM's carrier profile at boot
+        // and apply it to a running engine when the selected profile changes.
+        let cfg_carrier = state.cfg.clone();
+        let at_carrier = state.at.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(tokio::time::Duration::from_secs(12)).await;
+            let cfg_id = cfg_carrier.clone();
+            let at_id = at_carrier.clone();
+            let identity =
+                match tokio::task::spawn_blocking(move || carrier::read_identity(&at_id, &cfg_id))
+                    .await
+                {
+                    Ok(identity) => identity,
+                    Err(_) => return,
+                };
+            if identity.imsi.len() < 5 {
+                return;
+            }
+            let before = carrier::load_resolution(&cfg_carrier);
+            match carrier::refresh(&cfg_carrier, &identity).await {
+                Ok(res) => {
+                    let changed = before
+                        .as_ref()
+                        .map(|b| {
+                            b.profile_id != res.profile_id
+                                || b.epdg != res.epdg
+                                || b.mnc != res.mnc
+                                || b.apn != res.apn
+                                || b.imsi_override != res.imsi_override
+                        })
+                        .unwrap_or(true);
+                    eprintln!(
+                        "[simctl carrier] {} {} via {} -> {}",
+                        res.plmn, res.profile_id, res.fetched_via, res.epdg
+                    );
+                    if changed {
+                        let cfg_apply = cfg_carrier.clone();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            let ic = ims::load_config(&cfg_apply);
+                            if ic.mode != "off" && ims::read_status(&cfg_apply).running {
+                                let _ = ims::apply_and_restart(&cfg_apply, &ic);
+                            }
+                        })
+                        .await;
+                    }
+                }
+                Err(e) => eprintln!("[simctl carrier] refresh failed: {}", e),
             }
         });
     }

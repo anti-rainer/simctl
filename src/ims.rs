@@ -16,20 +16,17 @@ static LAST_RESTART_ATTEMPT: Mutex<Option<Instant>> = Mutex::new(None);
 #[serde(default, rename_all = "camelCase")]
 pub struct ImsConfig {
     pub mode: String, // "auto" | "volte" | "vowifi" | "off"
-    pub apn: String,
+    /// Internal defaults; the panel no longer exposes APN, ePDG or PDN fields.
     pub cid: u8,
     pub iface: String,
-    pub epdg: String,
 }
 
 impl Default for ImsConfig {
     fn default() -> Self {
         Self {
             mode: "auto".into(),
-            apn: "ims".into(),
             cid: 2,
             iface: "wan2".into(),
-            epdg: String::new(),
         }
     }
 }
@@ -82,15 +79,6 @@ pub fn validate_config(ic: &ImsConfig) -> Result<(), String> {
     if !matches!(ic.mode.as_str(), "auto" | "volte" | "vowifi" | "off") {
         return Err("Invalid IMS mode (expected auto|volte|vowifi|off)".into());
     }
-    let apn = ic.apn.trim();
-    if apn.is_empty()
-        || apn.len() > 64
-        || !apn
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-    {
-        return Err("IMS APN 不合法".into());
-    }
     if ic.cid == 0 || ic.cid > 8 {
         return Err("IMS PDN CID 必须在 1..8".into());
     }
@@ -102,15 +90,6 @@ pub fn validate_config(ic: &ImsConfig) -> Result<(), String> {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
     {
         return Err("IMS 网卡名不合法".into());
-    }
-    let epdg = ic.epdg.trim();
-    if epdg.len() > 253
-        || (!epdg.is_empty()
-            && !epdg
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
-    {
-        return Err("ePDG 主机名不合法".into());
     }
     Ok(())
 }
@@ -231,13 +210,22 @@ fn apply_inner(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus, String> {
         return Err(format!("IMS engine binary not found at {}", cfg.ims_bin));
     };
 
+    // APN, ePDG and PLMN come from the resolved carrier profile, never from
+    // hand-typed panel values. Without a snapshot the engine's standard
+    // derivation still applies.
+    let carrier = crate::carrier::load_resolution(cfg);
+    let apn = carrier
+        .as_ref()
+        .map(|c| c.apn.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "ims".to_string());
     let mut args = vec![
         "--mode".to_string(),
         ims_cfg.mode.clone(),
         "--at".to_string(),
         cfg.ims_at_dev.clone(),
         "--apn".to_string(),
-        ims_cfg.apn.trim().to_string(),
+        apn,
         "--cid".to_string(),
         ims_cfg.cid.to_string(),
         "--iface".to_string(),
@@ -252,9 +240,21 @@ fn apply_inner(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus, String> {
         cfg.ims_outbox_path.clone(),
         "--daemon".to_string(),
     ];
-    if !ims_cfg.epdg.trim().is_empty() {
-        args.push("--epdg".into());
-        args.push(ims_cfg.epdg.trim().into());
+    if let Some(res) = &carrier {
+        if !res.mcc.trim().is_empty() && !res.mnc.trim().is_empty() {
+            args.push("--mcc".into());
+            args.push(res.mcc.trim().into());
+            args.push("--mnc".into());
+            args.push(res.mnc.trim().into());
+        }
+        if !res.epdg.trim().is_empty() {
+            args.push("--epdg".into());
+            args.push(res.epdg.trim().into());
+        }
+        if !res.imsi_override.trim().is_empty() {
+            args.push("--imsi".into());
+            args.push(res.imsi_override.trim().into());
+        }
     }
 
     let log_file = fs::OpenOptions::new()
@@ -390,14 +390,12 @@ mod tests {
         c.mode = "bogus".into();
         assert!(validate_config(&c).is_err());
         c.mode = "volte".into();
-        c.apn = "ims bad".into();
-        assert!(validate_config(&c).is_err());
-        c.apn = "ims".into();
         c.cid = 0;
         assert!(validate_config(&c).is_err());
         c.cid = 2;
-        c.iface = "wan2".into();
-        c.epdg = "bad host".into();
+        c.iface = "wan2 / bad".into();
         assert!(validate_config(&c).is_err());
+        c.iface = "wan2".into();
+        assert!(validate_config(&c).is_ok());
     }
 }

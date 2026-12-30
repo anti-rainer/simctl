@@ -28,6 +28,8 @@
 
 ### 3. 纯软件蜂窝 VoLTE + VoWiFi（`ims-engine/`）
 - 纯 C 引擎在用户态独立激活 `cid=2`（`APN=ims`）`wan2` IPv6 专网，通过 `SOCK_RAW IPPROTO_ESP` 实现 3GPP Gm IPsec + USIM AKA 鉴权，并支持自动回退 **VoWiFi（IKEv2 + EAP-AKA + ePDG）**。
+- **运营商配置仓库**：接入 `anti-rainer/ios-carrier-profiles`，按 PLMN 读取 selector 与 carrier bundle，解析 IMS APN、ePDG 与 MNC 宽度；下载优先走 GitHub 加速域名，失败回退主站，并保留本地缓存。设备无 RTC 导致系统时间无效时，会用 HTTP `Date` 头校准时间后再建立 HTTPS 连接。
+- 控制中心以胶囊按钮切换「自动 / VoLTE / VoWiFi / 关闭」，点击即应用；ePDG、APN、PDN 不再手填或展示。
 - 长短信（UDH）自动拼接、`RP-ACK` 规范签收、网页主动发送 VoLTE/VoWiFi 短信。
 - 来电写入 `--call-log` 通话记录；设备无音频通路时自动回 `486 Busy Here` 并记录未接来电。引擎不再自带 Webhook，统一由通知中心发送。
 
@@ -39,7 +41,7 @@
 
 ### 5. Wi-Fi 6 热点、Wi-Fi 中继（STA+AP）与系统工具
 - **Wi-Fi 中继（并发 `wlan0-vxd`）**：扫描附近 2.4GHz Wi-Fi（UTF-8 SSID 解码）、一键连接（自动派生 MAC、`wpa_supplicant` + `udhcpc` + `iptables` NAT）、可优先走 Wi-Fi 中继上网（蜂窝 `wan1` metric 20 热备），支持配置持久化与开机自动重连。
-- **F32 Pro 兼容修复**：`udhcpc` 钩子改放 `/mnt/userdata`（F32 Pro 的 `/tmp` 是 `noexec`）、启动脚本打开 `ip_forward`、连接前轮询等待 `wlan0-vxd` 就绪，解决冷启动中继失败与「连上无网」问题。
+- **F32 Pro 兼容修复**：`udhcpc` 钩子改放 `/mnt/userdata`（F32 Pro 的 `/tmp` 是 `noexec`）、启动脚本打开 `ip_forward`、连接前轮询等待 `wlan0-vxd` 就绪，解决冷启动中继失败与「连上无网」问题；中继 DHCP 的备用 DNS 固定为 `223.5.5.5`。
 - **AIC8800 Wi-Fi 6 热点**：开关、SSID / 密码、WPA2/开放、信道、最大人数、隐藏 SSID、802.11ax 与实时客户端列表。
 - `UPM6910` 电池遥测（无电池机型自动忽略）、RAM + zram 监控、AT 调试控制台与设备重启。
 
@@ -106,7 +108,8 @@ cargo run -- --demo --listen 127.0.0.1:9090
 - [`src/calls.rs`](src/calls.rs) — 通话中心来电记录解析与删除状态
 - [`src/proxy.rs`](src/proxy.rs) — 上游代理配置、延迟测试与 LAN 本地出站代理
 - [`src/notify.rs`](src/notify.rs) — 通知中心多渠道分发、代理选择与投递状态
-- [`src/ims.rs`](src/ims.rs) — `u10s-ims` VoLTE/VoWiFi 生命周期管理（含阶段与错误状态）
+- [`src/carrier.rs`](src/carrier.rs) — 运营商配置仓库（加速域名下载、selector/bundle 解析、缓存与时间校准）
+- [`src/ims.rs`](src/ims.rs) — `u10s-ims` VoLTE/VoWiFi 生命周期管理（注入解析后的 MCC/MNC/APN/ePDG）
 - [`src/wifi.rs`](src/wifi.rs) — Wi-Fi 6 热点与 `wlan0-vxd` 中继（含 F32 Pro 修复）
 - [`web/index.html`](web/index.html) — 单文件侧栏 Web App（仪表盘 / eSIM / 蜂窝 / IMS / Wi-Fi / 短信中心 / 通话中心 / 代理中心 / 通知中心 / 系统工具）
 - [`ims-engine/`](ims-engine) — 纯 C 双模 VoLTE + VoWiFi 引擎源码

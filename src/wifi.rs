@@ -739,7 +739,7 @@ fn render_udhcpc_hook(prefer_wifi: bool, lease_path: &str) -> String {
                for d in $dns; do\n\
                  echo \"nameserver $d\" >> \"$RESOLV_TMP\"\n\
                done\n\
-               echo \"nameserver 1.1.1.1\" >> \"$RESOLV_TMP\"\n\
+               echo \"nameserver 223.5.5.5\" >> \"$RESOLV_TMP\"\n\
                cat \"$RESOLV_TMP\" > /etc_rw/resolv.conf 2>/dev/null || true\n\
                if [ -e /etc_rw/dnsmasq.conf ] || [ -L /etc_rw/dnsmasq.conf ]; then\n\
                  cat \"$RESOLV_TMP\" > /etc_rw/dnsmasq.conf 2>/dev/null || true\n\
@@ -926,6 +926,8 @@ mod tests {
         assert!(hook.contains("echo 1 > /proc/sys/net/ipv4/ip_forward"));
         assert!(hook.contains("> /etc_rw/resolv.conf"));
         assert!(hook.contains("> /etc_rw/dnsmasq.conf"));
+        assert!(hook.contains("nameserver 223.5.5.5"));
+        assert!(!hook.contains("nameserver 1.1.1.1"));
         assert!(hook.contains("iptables -t nat -A POSTROUTING -o \"$interface\" -j MASQUERADE"));
         assert!(hook.contains("\"ip\":\"%s\""));
     }

@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::calls;
+use crate::carrier::{self, CarrierResolution};
 use crate::config::AppState;
 use crate::euicc::{self, DownloadRequest};
 use crate::ims::{self, ImsConfig};
@@ -80,6 +81,11 @@ pub fn router(state: AppState) -> Router {
             post(repeater_disconnect_handler),
         )
         .route("/api/ims", get(ims_get_handler).post(ims_set_handler))
+        .route("/api/ims/carrier", get(ims_carrier_get_handler))
+        .route(
+            "/api/ims/carrier/refresh",
+            post(ims_carrier_refresh_handler),
+        )
         .route(
             "/api/notify",
             get(notify_get_handler).post(notify_set_handler),
@@ -854,13 +860,97 @@ async fn repeater_disconnect_handler(State(st): State<AppState>) -> impl IntoRes
     }
 }
 
+fn demo_carrier() -> CarrierResolution {
+    CarrierResolution {
+        plmn: "53024".into(),
+        mcc: "530".into(),
+        mnc: "024".into(),
+        profile_id: "apple_2degrees_nz".into(),
+        profile_name: "2degrees".into(),
+        iso: "NZ".into(),
+        apn: "ims".into(),
+        epdg: "epdg.ims.2degrees.net.nz".into(),
+        epdg_fallbacks: vec!["epdg.epc.mnc024.mcc530.pub.3gppnetwork.org".into()],
+        source: "repository".into(),
+        fetched_via: "accelerator".into(),
+        selector_path: "selectors/53024.yaml".into(),
+        profile_path: "profiles/2degrees_nz.yaml".into(),
+        resolved_ts: 1_798_000_000,
+        ..CarrierResolution::default()
+    }
+}
+
+async fn ims_carrier_get_handler(State(st): State<AppState>) -> impl IntoResponse {
+    let carrier = if st.cfg.demo {
+        Some(demo_carrier())
+    } else {
+        carrier::load_resolution(&st.cfg)
+    };
+    Json(json!({ "ok": true, "carrier": carrier }))
+}
+
+async fn ims_carrier_refresh_handler(State(st): State<AppState>) -> impl IntoResponse {
+    if st.cfg.demo {
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "carrier": demo_carrier() })),
+        );
+    }
+    let cfg = st.cfg.clone();
+    let at = st.at.clone();
+    let identity =
+        match tokio::task::spawn_blocking(move || carrier::read_identity(&at, &cfg)).await {
+            Ok(identity) => identity,
+            Err(e) => return err_resp(format!("read SIM identity: {}", e)),
+        };
+    if identity.imsi.len() < 5 {
+        return err_resp("无法读取 SIM IMSI");
+    }
+    let cfg_refresh = st.cfg.clone();
+    let resolution = match carrier::refresh(&cfg_refresh, &identity).await {
+        Ok(resolution) => resolution,
+        Err(e) => return err_resp(e),
+    };
+    // Apply the new profile to a running engine; a stopped engine stays off.
+    let cfg_apply = st.cfg.clone();
+    let restarted = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+        let ic = ims::load_config(&cfg_apply);
+        if ic.mode == "off" || !ims::read_status(&cfg_apply).running {
+            return Ok(false);
+        }
+        ims::apply_and_restart(&cfg_apply, &ic).map_err(|e| e.to_string())?;
+        Ok(true)
+    })
+    .await;
+    match restarted {
+        Ok(Ok(restarted)) => (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "carrier": resolution,
+                "restarted": restarted,
+            })),
+        ),
+        Ok(Err(e)) => err_resp(e),
+        Err(e) => err_resp(e.to_string()),
+    }
+}
+
 async fn ims_get_handler(State(st): State<AppState>) -> impl IntoResponse {
     if st.cfg.demo {
         let d = st.demo.lock().unwrap();
-        return Json(json!({ "ok": true, "ims": d.ims }));
+        return Json(json!({
+            "ok": true,
+            "ims": d.ims,
+            "carrier": demo_carrier(),
+        }));
     }
     let status = ims::read_status(&st.cfg);
-    Json(json!({ "ok": true, "ims": status }))
+    Json(json!({
+        "ok": true,
+        "ims": status,
+        "carrier": carrier::load_resolution(&st.cfg),
+    }))
 }
 
 async fn ims_set_handler(
@@ -877,11 +967,38 @@ async fn ims_set_handler(
         } else {
             "registered".into()
         };
-        return (StatusCode::OK, Json(json!({ "ok": true, "ims": d.ims })));
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "ims": d.ims,
+                "carrier": demo_carrier(),
+            })),
+        );
+    }
+    // First activation without a snapshot resolves the carrier profile before
+    // the engine starts. Later switches reuse the cached snapshot.
+    if req.mode != "off" && carrier::load_resolution(&st.cfg).is_none() {
+        let cfg = st.cfg.clone();
+        let at = st.at.clone();
+        if let Ok(identity) =
+            tokio::task::spawn_blocking(move || carrier::read_identity(&at, &cfg)).await
+        {
+            if identity.imsi.len() >= 5 {
+                let _ = carrier::refresh(&st.cfg, &identity).await;
+            }
+        }
     }
     let cfg = st.cfg.clone();
     match tokio::task::spawn_blocking(move || ims::apply_and_restart(&cfg, &req)).await {
-        Ok(Ok(status)) => (StatusCode::OK, Json(json!({ "ok": true, "ims": status }))),
+        Ok(Ok(status)) => (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "ims": status,
+                "carrier": carrier::load_resolution(&st.cfg),
+            })),
+        ),
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }

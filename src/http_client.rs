@@ -17,7 +17,7 @@ use tokio_rustls::TlsConnector;
 
 use crate::proxy::{self, ProxyEntry};
 
-const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+const MAX_RESPONSE_BYTES: usize = 128 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(12);
 
 #[derive(Debug, Clone)]
@@ -25,6 +25,8 @@ pub struct HttpResult {
     pub status: u16,
     pub status_line: String,
     pub body: String,
+    /// Raw `Date:` response header, used to calibrate devices without an RTC.
+    pub date: Option<String>,
 }
 
 pub async fn post_json(
@@ -111,21 +113,60 @@ pub async fn request(
     }
 
     let text = String::from_utf8_lossy(&resp);
-    let status_line = text.lines().next().unwrap_or("").trim().to_string();
+    let (head, raw_body) = text
+        .split_once("\r\n\r\n")
+        .map_or(("", ""), |(head, body)| (head, body));
+    let status_line = head.lines().next().unwrap_or("").trim().to_string();
     let status = status_line
         .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse::<u16>().ok())
         .ok_or_else(|| format!("HTTP 响应状态行无效: {}", status_line))?;
-    let body = text
-        .split_once("\r\n\r\n")
-        .map(|(_, b)| b.to_string())
-        .unwrap_or_default();
+    let chunked = head.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.starts_with("transfer-encoding:") && lower.contains("chunked")
+    });
+    let date = head.lines().find_map(|line| {
+        let lower = line.to_ascii_lowercase();
+        if lower.starts_with("date:") {
+            Some(line[5..].trim().to_string())
+        } else {
+            None
+        }
+    });
+    let body = if chunked {
+        String::from_utf8_lossy(&decode_chunked(raw_body.as_bytes())).to_string()
+    } else {
+        raw_body.to_string()
+    };
     Ok(HttpResult {
         status,
         status_line,
         body,
+        date,
     })
+}
+
+fn decode_chunked(mut data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(pos) = data.windows(2).position(|w| w == b"\r\n") {
+        let size_line = String::from_utf8_lossy(&data[..pos]);
+        let size_token = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(size) = usize::from_str_radix(size_token, 16) else {
+            break;
+        };
+        data = &data[pos + 2..];
+        if size == 0 {
+            break;
+        }
+        let take = size.min(data.len());
+        out.extend_from_slice(&data[..take]);
+        data = &data[take..];
+        if data.starts_with(b"\r\n") {
+            data = &data[2..];
+        }
+    }
+    out
 }
 
 async fn read_response<S: AsyncReadExt + Unpin>(
@@ -133,6 +174,8 @@ async fn read_response<S: AsyncReadExt + Unpin>(
     out: &mut Vec<u8>,
 ) -> Result<(), String> {
     let mut buf = [0u8; 4096];
+    let mut content_length: Option<usize> = None;
+    let mut body_start: Option<usize> = None;
     loop {
         let n = match tokio::time::timeout(IO_TIMEOUT, stream.read(&mut buf)).await {
             Ok(Ok(n)) => n,
@@ -148,6 +191,24 @@ async fn read_response<S: AsyncReadExt + Unpin>(
             break;
         }
         out.extend_from_slice(&buf[..n]);
+        if body_start.is_none() {
+            if let Some(pos) = out.windows(4).position(|w| w == b"\r\n\r\n") {
+                body_start = Some(pos + 4);
+                let head = String::from_utf8_lossy(&out[..pos]);
+                for line in head.lines() {
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(value) = lower.strip_prefix("content-length:") {
+                        content_length = value.trim().parse::<usize>().ok();
+                    }
+                }
+            }
+        }
+        if let (Some(start), Some(length)) = (body_start, content_length) {
+            if out.len() >= start + length {
+                out.truncate(start + length);
+                break;
+            }
+        }
         if out.len() >= MAX_RESPONSE_BYTES {
             out.truncate(MAX_RESPONSE_BYTES);
             break;
@@ -337,5 +398,16 @@ mod tests {
         let u = ParsedUrl::parse("http://[::1]:9000/a").unwrap();
         assert_eq!(u.host, "::1");
         assert_eq!(u.host_header(), "[::1]:9000");
+    }
+
+    #[test]
+    fn decodes_chunked_bodies() {
+        let raw = b"1c\r\nversion: 2\r\nplmn: \"310280\"\r\n\r\n0\r\n\r\n";
+        let decoded = decode_chunked(raw);
+        assert_eq!(
+            String::from_utf8_lossy(&decoded),
+            "version: 2\r\nplmn: \"310280\"\r\n"
+        );
+        assert!(decode_chunked(b"not-chunked").is_empty());
     }
 }
