@@ -346,6 +346,8 @@ const RADVD_CONF_PATH: &str = "/etc_rw/simctl_radvd.conf";
 const RADVD_PID_PATH: &str = "/tmp/simctl_radvd.pid";
 const IPV6_ROUTE_PREFIX_PATH: &str = "/tmp/simctl_ipv6_route_prefix";
 const IPV6_CLIENT_ROUTES_PATH: &str = "/tmp/simctl_ipv6_clients";
+const DHCP6S_CONF_PATH: &str = "/etc_rw/simctl_dhcp6s.conf";
+const BR0_DNS_ADDR_PATH: &str = "/tmp/simctl_ipv6_dns_addr";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct IfInet6 {
@@ -430,9 +432,17 @@ fn br0_link_local(entries: &[IfInet6]) -> Option<String> {
         .map(|entry| entry.addr.clone())
 }
 
+fn br0_dns_address(prefix: &str, link_local: &str) -> Option<String> {
+    let prefix_ip: Ipv6Addr = prefix.trim_end_matches("/64").parse().ok()?;
+    let ll: Ipv6Addr = link_local.parse().ok()?;
+    let p = prefix_ip.segments();
+    let l = ll.segments();
+    Some(Ipv6Addr::new(p[0], p[1], p[2], p[3], l[4], l[5], l[6], l[7]).to_string())
+}
+
 fn radvd_config(prefix: &str, rdnss: Option<&str>) -> String {
     let mut out = format!(
-        "interface br0 {{\n    AdvSendAdvert on;\n    IgnoreIfMissing on;\n    AdvDefaultLifetime 1800;\n    MinRtrAdvInterval 30;\n    MaxRtrAdvInterval 100;\n    prefix {prefix} {{\n        AdvOnLink on;\n        AdvAutonomous on;\n        AdvRouterAddr off;\n        AdvValidLifetime 300;\n        AdvPreferredLifetime 120;\n    }};\n"
+        "interface br0 {{\n    AdvSendAdvert on;\n    IgnoreIfMissing on;\n    AdvManagedFlag off;\n    AdvOtherConfigFlag on;\n    AdvDefaultLifetime 1800;\n    MinRtrAdvInterval 30;\n    MaxRtrAdvInterval 100;\n    prefix {prefix} {{\n        AdvOnLink on;\n        AdvAutonomous on;\n        AdvRouterAddr off;\n        AdvValidLifetime 300;\n        AdvPreferredLifetime 120;\n    }};\n"
     );
     if let Some(dns) = rdnss {
         out.push_str(&format!(
@@ -441,6 +451,13 @@ fn radvd_config(prefix: &str, rdnss: Option<&str>) -> String {
     }
     out.push_str("};\n");
     out
+}
+
+/// Stateless DHCPv6: clients keep their SLAAC address and only ask for other
+/// configuration (DNS). Windows does not consume RDNSS, so the RA O flag plus
+/// this server are what make IPv6 DNS work there.
+fn dhcp6s_config(dns: &str) -> String {
+    format!("option dns_servers {dns};\ninterface br0 {{\n    link br0 {{\n    }};\n}};\n")
 }
 
 fn read_pid(path: &str) -> Option<u32> {
@@ -668,6 +685,142 @@ fn cleanup_our_radvd() {
     let _ = fs::remove_file(RADVD_CONF_PATH);
 }
 
+fn pids_with_cmdline(comm: &str, needle: &str) -> Vec<u32> {
+    let mut pids = Vec::new();
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return pids;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid_text) = name.to_str() else {
+            continue;
+        };
+        if !pid_text.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid) = pid_text.parse::<u32>() else {
+            continue;
+        };
+        if !pid_alive(pid, comm) {
+            continue;
+        }
+        let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        let cmdline = String::from_utf8_lossy(&cmdline);
+        if cmdline.contains(needle) {
+            pids.push(pid);
+        }
+    }
+    pids
+}
+
+fn our_dhcp6s_pids() -> Vec<u32> {
+    pids_with_cmdline("dhcp6s", "simctl_dhcp6s.conf")
+}
+
+fn our_dhcp6s_alive() -> bool {
+    !our_dhcp6s_pids().is_empty()
+}
+
+fn other_dhcp6s_running() -> bool {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid_text) = name.to_str() else {
+            continue;
+        };
+        if !pid_text.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid) = pid_text.parse::<u32>() else {
+            continue;
+        };
+        if !pid_alive(pid, "dhcp6s") {
+            continue;
+        }
+        let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        if !String::from_utf8_lossy(&cmdline).contains("simctl_dhcp6s.conf") {
+            return true;
+        }
+    }
+    false
+}
+
+fn cleanup_our_dhcp6s() {
+    for pid in our_dhcp6s_pids() {
+        let _ = Command::new("kill").arg(pid.to_string()).status();
+    }
+    let _ = fs::remove_file(DHCP6S_CONF_PATH);
+}
+
+fn set_br0_dns_address(addr: Option<&str>) {
+    let previous = fs::read_to_string(BR0_DNS_ADDR_PATH)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if let Some(next) = addr {
+        if !previous.is_empty() && previous != next {
+            let _ = Command::new("ip")
+                .args([
+                    "-6",
+                    "addr",
+                    "del",
+                    &format!("{previous}/128"),
+                    "dev",
+                    "br0",
+                ])
+                .status();
+        }
+        let _ = Command::new("ip")
+            .args([
+                "-6",
+                "addr",
+                "replace",
+                &format!("{next}/128"),
+                "dev",
+                "br0",
+                "nodad",
+            ])
+            .status();
+        let _ = fs::write(BR0_DNS_ADDR_PATH, next);
+    } else if !previous.is_empty() {
+        let _ = Command::new("ip")
+            .args([
+                "-6",
+                "addr",
+                "del",
+                &format!("{previous}/128"),
+                "dev",
+                "br0",
+            ])
+            .status();
+        let _ = fs::remove_file(BR0_DNS_ADDR_PATH);
+    }
+}
+
+fn ensure_dhcp6s(dns: &str) {
+    let conf = dhcp6s_config(dns);
+    let current = fs::read_to_string(DHCP6S_CONF_PATH).unwrap_or_default();
+    if our_dhcp6s_alive() && current == conf {
+        return;
+    }
+    if other_dhcp6s_running() {
+        return;
+    }
+    cleanup_our_dhcp6s();
+    if fs::write(DHCP6S_CONF_PATH, &conf).is_err() {
+        return;
+    }
+    let _ = fs::set_permissions(DHCP6S_CONF_PATH, fs::Permissions::from_mode(0o644));
+    let cmd = format!(
+        "/bin/dhcp6s -dDf -c {} br0 >/dev/null 2>&1 &",
+        DHCP6S_CONF_PATH
+    );
+    let _ = Command::new("sh").arg("-c").arg(cmd).status();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+}
+
 /// Bridge the repeater's upstream IPv6 prefix to hotspot clients.
 ///
 /// The stock kernel has IPv6 forwarding but no NAT66; clients get SLAAC
@@ -679,6 +832,8 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
     let rcfg = load_repeater_config(cfg);
     if !rcfg.enabled || rcfg.ssid.trim().is_empty() || !get_repeater_status(cfg).connected {
         cleanup_our_radvd();
+        cleanup_our_dhcp6s();
+        set_br0_dns_address(None);
         remove_legacy_prefix_route();
         flush_ipv6_client_routes();
         flush_ndp_proxy_entries();
@@ -701,12 +856,19 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
     remove_legacy_prefix_route();
     let Some(prefix) = upstream_ipv6_prefix(&entries) else {
         cleanup_our_radvd();
+        cleanup_our_dhcp6s();
+        set_br0_dns_address(None);
         flush_ndp_proxy_entries();
         flush_ipv6_client_routes();
         return;
     };
-    let rdnss = br0_link_local(&entries);
-    let conf = radvd_config(&prefix, rdnss.as_deref());
+    let br0_ll = br0_link_local(&entries);
+    let dns_addr = br0_ll
+        .as_deref()
+        .and_then(|link_local| br0_dns_address(&prefix, link_local));
+    set_br0_dns_address(dns_addr.as_deref());
+    let rdnss = dns_addr.as_deref().or(br0_ll.as_deref());
+    let conf = radvd_config(&prefix, rdnss);
     let current = fs::read_to_string(RADVD_CONF_PATH).unwrap_or_default();
     let ours = our_radvd_alive();
     if !ours || current != conf {
@@ -726,6 +888,11 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
         let _ = Command::new("sh").arg("-c").arg(cmd).status();
         std::thread::sleep(std::time::Duration::from_millis(400));
     }
+    if let Some(dns) = rdnss {
+        ensure_dhcp6s(dns);
+    } else {
+        cleanup_our_dhcp6s();
+    }
     write_proc(
         &format!("/proc/sys/net/ipv6/conf/{REPEATER_IFACE}/proxy_ndp"),
         "1",
@@ -736,6 +903,8 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
 /// Stop the IPv6 repeater pieces when the uplink is disconnected.
 pub fn cleanup_ipv6_passthrough() {
     cleanup_our_radvd();
+    cleanup_our_dhcp6s();
+    set_br0_dns_address(None);
     remove_legacy_prefix_route();
     flush_ipv6_client_routes();
     flush_ndp_proxy_entries();
@@ -1501,13 +1670,21 @@ fe800000000000005c7daefffe91bfb7 04 40 20 80 br0\n";
         assert_eq!(entries.len(), 4);
         let prefix = upstream_ipv6_prefix(&entries).expect("global prefix");
         assert_eq!(prefix, "2001:db8:1:2::/64");
-        let rdnss = br0_link_local(&entries).expect("br0 link-local");
-        assert_eq!(rdnss, "fe80::5c7d:aeff:fe91:bfb7");
-        let conf = radvd_config(&prefix, Some(&rdnss));
+        let br0_ll = br0_link_local(&entries).expect("br0 link-local");
+        assert_eq!(br0_ll, "fe80::5c7d:aeff:fe91:bfb7");
+        let dns = br0_dns_address(&prefix, &br0_ll).expect("br0 dns address");
+        assert_eq!(dns, "2001:db8:1:2:5c7d:aeff:fe91:bfb7");
+        let conf = radvd_config(&prefix, Some(&dns));
         assert!(conf.contains("prefix 2001:db8:1:2::/64"));
         assert!(conf.contains("AdvAutonomous on"));
-        assert!(conf.contains("RDNSS fe80::5c7d:aeff:fe91:bfb7"));
+        assert!(conf.contains("AdvOtherConfigFlag on"));
+        assert!(conf.contains("AdvManagedFlag off"));
+        assert!(conf.contains("RDNSS 2001:db8:1:2:5c7d:aeff:fe91:bfb7"));
         assert!(conf.contains("interface br0"));
+        let d6 = dhcp6s_config(&dns);
+        assert!(d6.contains("interface br0"));
+        assert!(d6.contains("option dns_servers 2001:db8:1:2:5c7d:aeff:fe91:bfb7;"));
+        assert!(d6.find("option dns_servers").unwrap() < d6.find("interface br0").unwrap());
         assert!(upstream_ipv6_prefix(&entries[2..]).is_none());
     }
 
