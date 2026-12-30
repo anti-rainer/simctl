@@ -252,6 +252,20 @@ async fn run_server(cfg: Config) {
             }
         });
 
+        // AP watchdog: boot-time STA association and channel switches can kill
+        // hostapd; keep the hotspot process alive and on the STA channel.
+        let cfg_ap = state.cfg.clone();
+        let _ = std::thread::Builder::new()
+            .name("ap-watch".into())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                loop {
+                    wifi::ensure_ap_running(&cfg_ap);
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                }
+            });
+
         // IMS supervisor: bring the daemon back if it exits while its mode is enabled.
         let cfg_ims = state.cfg.clone();
         tokio::spawn(async move {

@@ -268,6 +268,78 @@ fn resync_ap_after_sta_event(cfg: &Config) {
     }
 }
 
+fn hostapd_process_alive() -> bool {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str() else {
+            continue;
+        };
+        if !pid.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+        if comm.trim() != "hostapd" {
+            continue;
+        }
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let state = stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .unwrap_or("");
+        if !matches!(state, "Z" | "X" | "x") {
+            return true;
+        }
+    }
+    false
+}
+
+fn hostapd_conf_channel() -> Option<u8> {
+    let raw = fs::read_to_string(RUNTIME_HOSTAPD_CONF)
+        .or_else(|_| fs::read_to_string("/etc_rw/wifi/hostapd.conf"))
+        .ok()?;
+    raw.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("channel=")
+            .and_then(|value| value.trim().parse::<u8>().ok())
+    })
+}
+
+/// Keep the hotspot alive after boot and after STA association changed the
+/// single radio channel. Called by the startup watchdog.
+pub fn ensure_ap_running(cfg: &Config) {
+    let enabled = nv_get("wifiEnabled").map(|v| v == "1").unwrap_or(true);
+    if !enabled {
+        return;
+    }
+    let has_ssid = fs::read_to_string(&cfg.hostapd_conf_path)
+        .map(|conf| {
+            conf.lines().any(|line| {
+                line.trim_start()
+                    .strip_prefix("ssid=")
+                    .is_some_and(|value| !value.trim().is_empty())
+            })
+        })
+        .unwrap_or(false);
+    if !has_ssid {
+        return;
+    }
+    let sta = sta_channel();
+    if hostapd_process_alive() {
+        if let Some(channel) = sta {
+            let current = hostapd_conf_channel().unwrap_or(0);
+            if current != channel {
+                let _ = restart_ap_hostapd(cfg, true);
+            }
+        }
+        return;
+    }
+    // Dead or zombie hostapd: start a fresh one on the STA channel.
+    let _ = restart_ap_hostapd(cfg, true);
+}
+
 fn list_clients(cfg: &Config) -> Vec<WifiClient> {
     let mut by_mac: HashMap<String, WifiClient> = HashMap::new();
 
