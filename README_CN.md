@@ -30,6 +30,8 @@
 - 纯 C 引擎在用户态独立激活 `cid=2`（`APN=ims`）`wan2` IPv6 专网，通过 `SOCK_RAW IPPROTO_ESP` 实现 3GPP Gm IPsec + USIM AKA 鉴权，并支持自动回退 **VoWiFi（IKEv2 + EAP-AKA + ePDG）**。
 - **运营商配置仓库**：接入 `anti-rainer/ios-carrier-profiles`，按 PLMN 读取 selector 与 carrier bundle，解析 IMS APN、ePDG 与 MNC 宽度；下载优先走 GitHub 加速域名，失败回退主站，并保留本地缓存。设备无 RTC 导致系统时间无效时，会用 HTTP `Date` 头校准时间后再建立 HTTPS 连接。
 - 控制中心以胶囊按钮切换「自动 / VoLTE / VoWiFi / 关闭」，点击即应用；ePDG、APN、PDN 不再手填或展示。
+- **E911 能力**：从运营商 bundle 读取 entitlement 服务器与 E911 标记，按 MCC 地区与协议匹配结果决定按钮显隐；仅匹配到支持 E911 的运营商（如 AT&T）时在 VoLTE/VoWiFi 页显示 E911 按钮（当前阶段提供能力与状态面板，TS.43 会话/运营商 websheet 登记为后续阶段）。
+- **设备模式持久化**：飞行模式/蜂窝数据选择写入 `/mnt/userdata/simctl_device.json` 并在开机后回放；`auto` 模式下飞行模式强制使用 VoWiFi，不尝试 VoLTE。
 - 长短信（UDH）自动拼接、`RP-ACK` 规范签收、网页主动发送 VoLTE/VoWiFi 短信。
 - 来电写入 `--call-log` 通话记录；设备无音频通路时自动回 `486 Busy Here` 并记录未接来电。引擎不再自带 Webhook，统一由通知中心发送。
 
@@ -42,7 +44,7 @@
 ### 5. Wi-Fi 6 热点、Wi-Fi 中继（STA+AP）与系统工具
 - **Wi-Fi 中继（并发 `wlan0-vxd`）**：扫描附近 2.4GHz Wi-Fi（UTF-8 SSID 解码）、一键连接（自动派生 MAC、`wpa_supplicant` + `udhcpc` + `iptables` NAT）、可优先走 Wi-Fi 中继上网（蜂窝 `wan1` metric 20 热备），支持配置持久化与开机自动重连。
 - **F32 Pro 兼容修复**：`udhcpc` 钩子改放 `/mnt/userdata`（F32 Pro 的 `/tmp` 是 `noexec`）、启动脚本打开 `ip_forward`、连接前轮询等待 `wlan0-vxd` 就绪，解决冷启动中继失败与「连上无网」问题；中继 DHCP 的备用 DNS 固定为 `223.5.5.5`。
-- **AIC8800 Wi-Fi 6 热点**：开关、SSID / 密码、WPA2/开放、信道、最大人数、隐藏 SSID、802.11ax 与实时客户端列表。
+- **AIC8800 Wi-Fi 6 热点**：开关、SSID / 密码、WPA2/开放、信道、最大人数、隐藏 SSID、802.11ax 与实时客户端列表；自动信道（channel=0）限制在 1-11，避免落到部分手机扫不到的 13 信道。
 - `UPM6910` 电池遥测（无电池机型自动忽略）、RAM + zram 监控、AT 调试控制台与设备重启。
 
 ---
@@ -109,6 +111,8 @@ cargo run -- --demo --listen 127.0.0.1:9090
 - [`src/proxy.rs`](src/proxy.rs) — 上游代理配置、延迟测试与 LAN 本地出站代理
 - [`src/notify.rs`](src/notify.rs) — 通知中心多渠道分发、代理选择与投递状态
 - [`src/carrier.rs`](src/carrier.rs) — 运营商配置仓库（加速域名下载、selector/bundle 解析、缓存与时间校准）
+- [`src/e911.rs`](src/e911.rs) — E911/entitlement 能力判定（运营商匹配与按钮显隐）
+- [`src/device_state.rs`](src/device_state.rs) — 飞行模式/蜂窝数据持久化与 auto 模式下的 VoWiFi 选择
 - [`src/ims.rs`](src/ims.rs) — `u10s-ims` VoLTE/VoWiFi 生命周期管理（注入解析后的 MCC/MNC/APN/ePDG）
 - [`src/wifi.rs`](src/wifi.rs) — Wi-Fi 6 热点与 `wlan0-vxd` 中继（含 F32 Pro 修复）
 - [`web/index.html`](web/index.html) — 单文件侧栏 Web App（仪表盘 / eSIM / 蜂窝 / IMS / Wi-Fi / 短信中心 / 通话中心 / 代理中心 / 通知中心 / 系统工具）

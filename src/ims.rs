@@ -219,9 +219,10 @@ fn apply_inner(cfg: &Config, ims_cfg: &ImsConfig) -> Result<ImsStatus, String> {
         .map(|c| c.apn.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "ims".to_string());
+    let effective_mode = crate::device_state::effective_ims_mode(cfg, &ims_cfg.mode);
     let mut args = vec![
         "--mode".to_string(),
-        ims_cfg.mode.clone(),
+        effective_mode,
         "--at".to_string(),
         cfg.ims_at_dev.clone(),
         "--apn".to_string(),

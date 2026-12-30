@@ -143,6 +143,19 @@ fn patch_hostapd_conf(orig: &str, req: &WifiConfig, is_open: bool) -> String {
         match key {
             "ssid" => lines.push(format!("ssid={}", req.ssid.trim())),
             "channel" => lines.push(format!("channel={}", req.channel)),
+            // ACS must stay inside the channels every client scans. The stock
+            // `chanlist=6-13` let ACS settle on channel 13, which is invisible to
+            // phones restricted to 1-11.
+            "chanlist" => lines.push(format!(
+                "chanlist={}",
+                if req.channel == 0 {
+                    "1-11"
+                } else {
+                    line.split_once('=')
+                        .map(|(_, v)| v.trim())
+                        .unwrap_or("1-11")
+                }
+            )),
             "ignore_broadcast_ssid" => lines.push(format!(
                 "ignore_broadcast_ssid={}",
                 if req.hide_ssid { 1 } else { 0 }
@@ -930,5 +943,21 @@ mod tests {
         assert!(!hook.contains("nameserver 1.1.1.1"));
         assert!(hook.contains("iptables -t nat -A POSTROUTING -o \"$interface\" -j MASQUERADE"));
         assert!(hook.contains("\"ip\":\"%s\""));
+        // ACS must stay within the channels every client scans.
+        let conf = "interface=wlan0\nssid=Old\nchannel=0\nchanlist=6-13\nwpa=2\nwpa_passphrase=password123\n";
+        let req = WifiConfig {
+            enabled: true,
+            ssid: "ZTE_TEST".into(),
+            password: "password123".into(),
+            auth_mode: "WPA2PSK".into(),
+            channel: 0,
+            hide_ssid: false,
+            max_clients: 16,
+            wifi6_enabled: true,
+        };
+        let patched = patch_hostapd_conf(conf, &req, false);
+        assert!(patched.contains("chanlist=1-11"));
+        assert!(!patched.contains("chanlist=6-13"));
+        assert!(patched.contains("ssid=ZTE_TEST"));
     }
 }

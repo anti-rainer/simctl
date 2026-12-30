@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 use crate::calls;
 use crate::carrier::{self, CarrierResolution};
 use crate::config::AppState;
+use crate::device_state;
+use crate::e911;
 use crate::euicc::{self, DownloadRequest};
 use crate::ims::{self, ImsConfig};
 use crate::lan;
@@ -86,6 +88,7 @@ pub fn router(state: AppState) -> Router {
             "/api/ims/carrier/refresh",
             post(ims_carrier_refresh_handler),
         )
+        .route("/api/ims/e911", get(ims_e911_handler))
         .route(
             "/api/notify",
             get(notify_get_handler).post(notify_set_handler),
@@ -546,10 +549,37 @@ async fn cellular_control_handler(
     }
 
     let at = st.at.clone();
+    let cfg_ctrl = st.cfg.clone();
+    let action = req.action.clone();
     let res = tokio::task::spawn_blocking(move || match req.action.as_str() {
-        "data" => system::set_data_enabled(&at, req.enabled),
-        "flight" => system::set_flight_mode(&at, req.enabled),
-        "reboot_modem" => system::reboot_modem(&at),
+        "data" => {
+            let r = system::set_data_enabled(&at, req.enabled);
+            if r.is_ok() {
+                let mut saved = device_state::load(&cfg_ctrl);
+                saved.data_enabled = req.enabled;
+                device_state::save(&cfg_ctrl, &saved)?;
+            }
+            r
+        }
+        "flight" => {
+            let r = system::set_flight_mode(&at, req.enabled);
+            if r.is_ok() {
+                let mut saved = device_state::load(&cfg_ctrl);
+                saved.flight_mode = req.enabled;
+                if !req.enabled && !saved.data_enabled {
+                    let _ = system::set_data_enabled(&at, false);
+                }
+                device_state::save(&cfg_ctrl, &saved)?;
+            }
+            r
+        }
+        "reboot_modem" => {
+            let r = system::reboot_modem(&at);
+            if r.is_ok() && device_state::load(&cfg_ctrl).flight_mode {
+                let _ = system::set_flight_mode(&at, true);
+            }
+            r
+        }
         "apn" => system::set_apn(&at, &req.apn, &req.pdp_type),
         "dns" => system::set_dns_servers(&req.dns_servers).map(|v| v.join(", ")),
         "tune_tcp" => system::tune_tcp_buffers().map(|_| "TCP 512KB tuned".into()),
@@ -558,7 +588,19 @@ async fn cellular_control_handler(
     .await;
 
     match res {
-        Ok(Ok(msg)) => (StatusCode::OK, Json(json!({ "ok": true, "message": msg }))),
+        Ok(Ok(msg)) => {
+            if action == "flight" {
+                let cfg_ims = st.cfg.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let ic = ims::load_config(&cfg_ims);
+                    if ic.mode == "auto" && ims::read_status(&cfg_ims).running {
+                        let _ = ims::apply_and_restart(&cfg_ims, &ic);
+                    }
+                })
+                .await;
+            }
+            (StatusCode::OK, Json(json!({ "ok": true, "message": msg })))
+        }
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }
@@ -875,9 +917,31 @@ fn demo_carrier() -> CarrierResolution {
         fetched_via: "accelerator".into(),
         selector_path: "selectors/53024.yaml".into(),
         profile_path: "profiles/2degrees_nz.yaml".into(),
+        entitlement_url: "https://sentitlement2.mobile.att.net".into(),
+        show_vowifi_webview: true,
+        identity_ready: true,
         resolved_ts: 1_798_000_000,
         ..CarrierResolution::default()
     }
+}
+
+fn demo_e911() -> e911::Capability {
+    let mut carrier = demo_carrier();
+    carrier.mcc = "310".into();
+    carrier.mnc = "280".into();
+    carrier.plmn = "310280".into();
+    carrier.profile_name = "ATT MVNO US".into();
+    carrier.iso = "US".into();
+    e911::capability(Some(&carrier))
+}
+
+async fn ims_e911_handler(State(st): State<AppState>) -> impl IntoResponse {
+    let capability = if st.cfg.demo {
+        demo_e911()
+    } else {
+        e911::capability(carrier::load_resolution(&st.cfg).as_ref())
+    };
+    Json(json!({ "ok": true, "e911": capability }))
 }
 
 async fn ims_carrier_get_handler(State(st): State<AppState>) -> impl IntoResponse {
@@ -943,13 +1007,17 @@ async fn ims_get_handler(State(st): State<AppState>) -> impl IntoResponse {
             "ok": true,
             "ims": d.ims,
             "carrier": demo_carrier(),
+            "e911": demo_e911(),
         }));
     }
     let status = ims::read_status(&st.cfg);
+    let carrier = carrier::load_resolution(&st.cfg);
+    let capability = e911::capability(carrier.as_ref());
     Json(json!({
         "ok": true,
         "ims": status,
-        "carrier": carrier::load_resolution(&st.cfg),
+        "carrier": carrier,
+        "e911": capability,
     }))
 }
 
@@ -973,6 +1041,7 @@ async fn ims_set_handler(
                 "ok": true,
                 "ims": d.ims,
                 "carrier": demo_carrier(),
+                "e911": demo_e911(),
             })),
         );
     }
@@ -991,14 +1060,19 @@ async fn ims_set_handler(
     }
     let cfg = st.cfg.clone();
     match tokio::task::spawn_blocking(move || ims::apply_and_restart(&cfg, &req)).await {
-        Ok(Ok(status)) => (
-            StatusCode::OK,
-            Json(json!({
-                "ok": true,
-                "ims": status,
-                "carrier": carrier::load_resolution(&st.cfg),
-            })),
-        ),
+        Ok(Ok(status)) => {
+            let carrier = carrier::load_resolution(&st.cfg);
+            let capability = e911::capability(carrier.as_ref());
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "ims": status,
+                    "carrier": carrier,
+                    "e911": capability,
+                })),
+            )
+        }
         Ok(Err(e)) => err_resp(e),
         Err(e) => err_resp(e.to_string()),
     }

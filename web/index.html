@@ -107,6 +107,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 .cap:hover{border-color:var(--accent);color:var(--text)}
 .cap.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .cap:disabled{opacity:.5;cursor:not-allowed}
+.modal-bg{position:fixed;inset:0;background:rgba(2,6,23,.72);z-index:80;display:none;align-items:center;justify-content:center;padding:16px}
+.modal{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;width:min(560px,100%);max-height:86dvh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center;min-width:0;max-width:100%}
 
 /* Toggle Switch Tiles */
@@ -483,7 +485,7 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
           <div class="card">
             <div class="card-h">
               <h2>运营商配置</h2>
-              <div class="actions"><button class="btn" id="btnCarrierRefresh" onclick="refreshCarrier()">更新</button></div>
+              <div class="actions"><button class="btn" id="btnE911" style="display:none" onclick="openE911()">E911</button><button class="btn" id="btnCarrierRefresh" onclick="refreshCarrier()">更新</button></div>
             </div>
             <div class="kv"><span>运营商</span><strong id="carrierName">--</strong></div>
             <div class="kv"><span>PLMN</span><span class="mono" id="carrierPlmn">--</span></div>
@@ -500,6 +502,18 @@ pre.term{background:#050914;color:#cbd5e1;border:1px solid var(--border);border-
           <pre class="term" id="imsLog">等待日志...</pre>
         </div>
       </section>
+
+      <div id="e911Modal" class="modal-bg" onclick="if(event.target===this)closeE911()">
+        <div class="modal">
+          <div class="card-h"><h2>E911 紧急地址</h2><button class="btn" onclick="closeE911()">关闭</button></div>
+          <div class="kv"><span>运营商</span><strong id="e911Carrier">--</strong></div>
+          <div class="kv"><span>状态</span><span id="e911State">--</span></div>
+          <div class="kv"><span>授权服务器</span><span class="mono" id="e911Url">--</span></div>
+          <div class="kv"><span>协议</span><span class="mono" id="e911Protocol">--</span></div>
+          <div class="kpi-sub" id="e911Reason"></div>
+          <div class="actions" style="margin-top:10px"><button class="btn primary" onclick="loadE911()">刷新状态</button></div>
+        </div>
+      </div>
 
       <!-- PAGE 6: Wi-Fi -->
       <section id="p-wifi" class="page">
@@ -1166,11 +1180,47 @@ function renderImsStatus(ims, cfg){
   renderImsMode(mode, !!ims.running);
   $('imsLog').textContent = (ims.logTail && ims.logTail.length) ? ims.logTail.join('\n') : '(暂无日志)';
 }
+let e911Cap = null;
+function e911StateLabel(state){
+  return {
+    ready:'运营商已匹配',
+    not_required:'无需登记',
+    not_supported:'不适用',
+    provider_unavailable:'暂不支持',
+    not_configured:'未匹配运营商',
+    identity_unavailable:'SIM 身份不完整',
+    invalid_configuration:'配置无效'
+  }[state] || state || '--';
+}
+function renderE911(cap){
+  e911Cap = cap || null;
+  const btn = $('btnE911');
+  if(btn) btn.style.display = (cap && cap.available) ? '' : 'none';
+  if(!$('e911Carrier')) return;
+  if(!cap){
+    $('e911Carrier').textContent='--'; $('e911State').textContent='--';
+    $('e911Url').textContent='--'; $('e911Protocol').textContent='--'; $('e911Reason').textContent='';
+    return;
+  }
+  $('e911Carrier').textContent = (cap.carrier || '--') + (cap.iso ? ' · ' + cap.iso : '');
+  $('e911State').textContent = e911StateLabel(cap.state);
+  $('e911Url').textContent = cap.entitlementUrl || '--';
+  $('e911Protocol').textContent = cap.protocol || '--';
+  $('e911Reason').textContent = cap.reason || '';
+}
+function openE911(){ $('e911Modal').style.display='flex'; loadE911(); }
+function closeE911(){ $('e911Modal').style.display='none'; }
+async function loadE911(){
+  try{ const d = await api('/api/ims/e911'); renderE911(d.e911); }
+  catch(e){ toast(e.message, true); }
+}
+
 async function loadIms(){
   try{
     const d = await api('/api/ims');
     renderImsStatus(d.ims || {}, (d.ims || {}).config);
     renderCarrier(d.carrier);
+    renderE911(d.e911);
     if(!d.carrier && !carrierAutoTried){ carrierAutoTried = true; refreshCarrier(true); }
   }catch(e){ toast(e.message, true); }
 }
@@ -1180,6 +1230,7 @@ async function setImsMode(mode){
     const d = await api('/api/ims', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
     renderImsStatus(d.ims || {}, (d.ims || {}).config);
     if(d.carrier) renderCarrier(d.carrier);
+    if(d.e911) renderE911(d.e911);
     toast('已切换到 ' + imsModeLabel(mode));
     loadOverview();
   }catch(e){ toast(e.message, true); renderImsMode(imsCurrentMode); }

@@ -193,6 +193,23 @@ pub struct CarrierResolution {
     pub profile_path: String,
     #[serde(default)]
     pub note: String,
+    /// E911 / carrier-entitlement metadata from the matched carrier bundle.
+    #[serde(default)]
+    pub entitlement_url: String,
+    #[serde(default)]
+    pub e911_over_itech: bool,
+    #[serde(default)]
+    pub wifi_calling_without_entitlement: bool,
+    #[serde(default)]
+    pub show_vowifi_webview: bool,
+    #[serde(default)]
+    pub skip_activation: bool,
+    #[serde(default)]
+    pub websheet_client_name: String,
+    #[serde(default)]
+    pub emergency_apn: String,
+    #[serde(default)]
+    pub identity_ready: bool,
     #[serde(default)]
     pub resolved_ts: u64,
 }
@@ -657,6 +674,13 @@ struct ProfileProjection {
     apn: String,
     epdg: String,
     fallbacks: Vec<String>,
+    entitlement_url: String,
+    e911_over_itech: bool,
+    wifi_calling_without_entitlement: bool,
+    show_vowifi_webview: bool,
+    skip_activation: bool,
+    websheet_client_name: String,
+    emergency_apn: String,
 }
 
 fn project_profile(
@@ -724,11 +748,42 @@ fn project_profile(
     if epdg != standard && !fallbacks.contains(&standard) {
         fallbacks.push(standard);
     }
+    let entitlement_url = string_at(&policy, &["entitlement", "entitlement_url"])
+        .or_else(|| string_at(&root, &["entitlement", "entitlement_url"]))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let show_vowifi_webview = bool_at(&policy, &["entitlement", "show_vowifi_webview"])
+        .unwrap_or(!entitlement_url.is_empty());
     Ok(ProfileProjection {
         apn,
         epdg,
         fallbacks,
+        entitlement_url,
+        e911_over_itech: bool_at(&policy, &["e911", "over_itech_supported"]).unwrap_or(false),
+        wifi_calling_without_entitlement: bool_at(
+            &policy,
+            &["e911", "wifi_calling_without_entitlement"],
+        )
+        .unwrap_or(false),
+        show_vowifi_webview,
+        skip_activation: bool_at(&policy, &["entitlement", "skip_activation"]).unwrap_or(false),
+        websheet_client_name: string_at(&policy, &["entitlement", "websheet_client_name"])
+            .unwrap_or_default(),
+        emergency_apn: string_at(&policy, &["ims", "emergency", "apn"]).unwrap_or_default(),
     })
+}
+
+fn bool_at(value: &Value, path: &[&str]) -> Option<bool> {
+    match value_at(value, path)? {
+        Value::Bool(flag) => Some(*flag),
+        Value::String(text) => match text.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" => Some(true),
+            "false" | "0" | "no" => Some(false),
+            _ => None,
+        },
+        Value::Number(number) => number.as_u64().map(|n| n != 0),
+        _ => None,
+    }
 }
 
 fn materialize_vowifi_imsi(template: &str, iccid: &str) -> Option<String> {
@@ -981,6 +1036,14 @@ pub async fn refresh(
             fetched_via: fetched_via.into(),
             selector_path,
             profile_path: selected.path,
+            entitlement_url: projection.entitlement_url,
+            e911_over_itech: projection.e911_over_itech,
+            wifi_calling_without_entitlement: projection.wifi_calling_without_entitlement,
+            show_vowifi_webview: projection.show_vowifi_webview,
+            skip_activation: projection.skip_activation,
+            websheet_client_name: projection.websheet_client_name,
+            emergency_apn: projection.emergency_apn,
+            identity_ready: !identity.imsi.trim().is_empty() && !identity.iccid.trim().is_empty(),
             note,
             resolved_ts: 0,
         }

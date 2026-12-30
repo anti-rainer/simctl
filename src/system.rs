@@ -445,6 +445,16 @@ fn read_cellular(at: &AtClient) -> CellularInfo {
                 }
             }
         }
+        if let Ok(r) = sess.exec("AT+CGACT?", 1500) {
+            for line in r.lines() {
+                if let Some(p) = line.find("+CGACT:") {
+                    let rest = line[p + 7..].trim();
+                    if rest.starts_with("1,") {
+                        cell.data_enabled = rest.ends_with(",1");
+                    }
+                }
+            }
+        }
         if let Ok(r) = sess.exec("AT+CFUN?", 1200) {
             if let Some(p) = r.find("+CFUN:") {
                 let v = r[p + 6..].trim().chars().next().unwrap_or('1');

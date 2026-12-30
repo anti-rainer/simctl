@@ -7,6 +7,8 @@ mod calls;
 mod carrier;
 mod config;
 mod demo;
+mod device_state;
+mod e911;
 mod euicc;
 mod http_client;
 mod ims;
@@ -154,6 +156,7 @@ fn apply_state_dir(cfg: &mut Config, base: &str) {
     cfg.call_log_path = format!("{base}/simctl_calls.log");
     cfg.calls_state_path = format!("{base}/simctl_calls_state.json");
     cfg.notify_config_path = format!("{base}/simctl_notify.json");
+    cfg.device_state_path = format!("{base}/simctl_device.json");
     cfg.proxy_config_path = format!("{base}/simctl_proxy.json");
     cfg.sms_state_path = format!("{base}/simctl_sms_state.json");
     cfg.repeater_config_path = format!("{base}/simctl_repeater.json");
@@ -255,6 +258,21 @@ async fn run_server(cfg: Config) {
                 let cfg_try = cfg_ims.clone();
                 let _ = tokio::task::spawn_blocking(move || ims::ensure_running(&cfg_try)).await;
             }
+        });
+
+        // Re-apply persisted flight/data state after the modem AT channel is up.
+        let cfg_dev = state.cfg.clone();
+        let at_dev_state = state.at.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(tokio::time::Duration::from_secs(7)).await;
+            let cfg_apply = cfg_dev.clone();
+            let at_apply = at_dev_state.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Err(e) = device_state::apply_at_startup(&at_apply, &cfg_apply) {
+                    eprintln!("[simctl device] apply persisted mode failed: {}", e);
+                }
+            })
+            .await;
         });
 
         // Carrier repository refresh: resolve the SIM's carrier profile at boot
