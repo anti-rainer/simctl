@@ -344,12 +344,14 @@ pub fn ensure_ap_running(cfg: &Config) {
 
 const RADVD_CONF_PATH: &str = "/etc_rw/simctl_radvd.conf";
 const RADVD_PID_PATH: &str = "/tmp/simctl_radvd.pid";
+const IPV6_ROUTE_PREFIX_PATH: &str = "/tmp/simctl_ipv6_route_prefix";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct IfInet6 {
     addr: String,
     prefix_len: u8,
     scope: String,
+    flags: u8,
     dev: String,
 }
 
@@ -364,10 +366,12 @@ fn parse_if_inet6(raw: &str) -> Vec<IfInet6> {
             continue;
         };
         let prefix_len = u8::from_str_radix(parts[2], 16).unwrap_or(0);
+        let flags = u8::from_str_radix(parts[4], 16).unwrap_or(0);
         out.push(IfInet6 {
             addr,
             prefix_len,
             scope: parts[3].to_ascii_lowercase(),
+            flags,
             dev: parts[5].to_string(),
         });
     }
@@ -400,9 +404,21 @@ fn prefix_64(addr: &str) -> Option<String> {
 }
 
 fn upstream_ipv6_prefix(entries: &[IfInet6]) -> Option<String> {
+    // A stale prefix can stay on the interface with IFA_F_DEPRECATED (0x20)
+    // after the upstream router rotates its RA prefix. Advertising that /64 to
+    // hotspot clients gives them addresses nobody upstream will route back, so
+    // only a preferred, non-tentative global prefix may be used.
+    const IFA_F_TENTATIVE: u8 = 0x40;
+    const IFA_F_DEPRECATED: u8 = 0x20;
+    const IFA_F_DADFAILED: u8 = 0x08;
     entries
         .iter()
-        .find(|entry| entry.dev == REPEATER_IFACE && entry.scope == "00" && entry.prefix_len == 64)
+        .find(|entry| {
+            entry.dev == REPEATER_IFACE
+                && entry.scope == "00"
+                && entry.prefix_len == 64
+                && entry.flags & (IFA_F_DEPRECATED | IFA_F_TENTATIVE | IFA_F_DADFAILED) == 0
+        })
         .and_then(|entry| prefix_64(&entry.addr))
 }
 
@@ -534,6 +550,35 @@ fn cleanup_our_radvd() {
     let _ = fs::remove_file(RADVD_CONF_PATH);
 }
 
+fn set_br0_ipv6_route(prefix: Option<&str>) -> bool {
+    let previous = fs::read_to_string(IPV6_ROUTE_PREFIX_PATH)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let mut changed = false;
+    if let Some(next) = prefix {
+        if previous != next {
+            changed = true;
+            if !previous.is_empty() {
+                let _ = Command::new("ip")
+                    .args(["-6", "route", "del", &previous, "dev", "br0"])
+                    .status();
+            }
+        }
+        let _ = Command::new("ip")
+            .args(["-6", "route", "replace", next, "dev", "br0"])
+            .status();
+        let _ = fs::write(IPV6_ROUTE_PREFIX_PATH, next);
+    } else if !previous.is_empty() {
+        changed = true;
+        let _ = Command::new("ip")
+            .args(["-6", "route", "del", &previous, "dev", "br0"])
+            .status();
+        let _ = fs::remove_file(IPV6_ROUTE_PREFIX_PATH);
+    }
+    changed
+}
+
 /// Bridge the repeater's upstream IPv6 prefix to hotspot clients.
 ///
 /// The stock kernel has IPv6 forwarding but no NAT66; clients get SLAAC
@@ -564,9 +609,18 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
     let entries = parse_if_inet6(&raw);
     let Some(prefix) = upstream_ipv6_prefix(&entries) else {
         cleanup_our_radvd();
+        set_br0_ipv6_route(None);
         flush_ndp_proxy_entries();
         return;
     };
+    // The upstream /64 lives on wlan0-vxd only. Without this route packets
+    // returning to a hotspot client are looked up after the egress route and
+    // sent back out wlan0-vxd (or dropped), which is exactly the "client has an
+    // IPv6 address but nothing works" state.
+    let prefix_changed = set_br0_ipv6_route(Some(&prefix));
+    if prefix_changed {
+        flush_ndp_proxy_entries();
+    }
     let rdnss = br0_link_local(&entries);
     let conf = radvd_config(&prefix, rdnss.as_deref());
     let current = fs::read_to_string(RADVD_CONF_PATH).unwrap_or_default();
@@ -598,6 +652,7 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
 /// Stop the IPv6 repeater pieces when the uplink is disconnected.
 pub fn cleanup_ipv6_passthrough() {
     cleanup_our_radvd();
+    set_br0_ipv6_route(None);
     flush_ndp_proxy_entries();
 }
 
@@ -1166,7 +1221,7 @@ fn render_udhcpc_hook(prefer_wifi: bool, lease_path: &str) -> String {
                fi\n\
              fi\n\
              DNS_JSON=\"\"\n\
-             if [ \"{pref}\" = \"1\" ] && [ -n \"$dns\" ]; then\n\
+             if [ -n \"$dns\" ]; then\n\
                RESOLV_TMP=/tmp/simctl_resolv.$$\n\
                : > \"$RESOLV_TMP\"\n\
                for d in $dns; do\n\
@@ -1353,11 +1408,12 @@ mod tests {
 
     #[test]
     fn parses_upstream_ipv6_prefix_and_builds_radvd_config() {
-        let sample = "20010db8000100020000000000000001 03 40 00 80 wlan0-vxd\n\
+        let sample = "20010db8010000000000000000000001 03 40 00 20 wlan0-vxd\n\
+20010db8000100020000000000000001 03 40 00 00 wlan0-vxd\n\
 fe8000000000000000000000000000ab 03 40 20 80 wlan0-vxd\n\
 fe800000000000005c7daefffe91bfb7 04 40 20 80 br0\n";
         let entries = parse_if_inet6(sample);
-        assert_eq!(entries.len(), 3);
+        assert_eq!(entries.len(), 4);
         let prefix = upstream_ipv6_prefix(&entries).expect("global prefix");
         assert_eq!(prefix, "2001:db8:1:2::/64");
         let rdnss = br0_link_local(&entries).expect("br0 link-local");
@@ -1367,7 +1423,7 @@ fe800000000000005c7daefffe91bfb7 04 40 20 80 br0\n";
         assert!(conf.contains("AdvAutonomous on"));
         assert!(conf.contains("RDNSS fe80::5c7d:aeff:fe91:bfb7"));
         assert!(conf.contains("interface br0"));
-        assert!(upstream_ipv6_prefix(&entries[1..]).is_none());
+        assert!(upstream_ipv6_prefix(&entries[2..]).is_none());
     }
 
     #[test]
