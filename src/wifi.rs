@@ -345,6 +345,7 @@ pub fn ensure_ap_running(cfg: &Config) {
 const RADVD_CONF_PATH: &str = "/etc_rw/simctl_radvd.conf";
 const RADVD_PID_PATH: &str = "/tmp/simctl_radvd.pid";
 const IPV6_ROUTE_PREFIX_PATH: &str = "/tmp/simctl_ipv6_route_prefix";
+const IPV6_CLIENT_ROUTES_PATH: &str = "/tmp/simctl_ipv6_clients";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct IfInet6 {
@@ -529,29 +530,113 @@ fn write_proc(path: &str, value: &str) {
     let _ = fs::write(path, format!("{value}\n"));
 }
 
-fn add_ndp_proxy_entries() {
+fn remove_legacy_prefix_route() {
+    let previous = fs::read_to_string(IPV6_ROUTE_PREFIX_PATH)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if !previous.is_empty() {
+        let _ = Command::new("ip")
+            .args(["-6", "route", "del", &previous, "dev", "br0"])
+            .status();
+    }
+    let _ = fs::remove_file(IPV6_ROUTE_PREFIX_PATH);
+}
+
+fn br0_global_neighbors() -> Vec<String> {
     let Ok(output) = Command::new("ip")
         .args(["-6", "neigh", "show", "dev", "br0"])
         .output()
     else {
-        return;
+        return Vec::new();
     };
     let text = String::from_utf8_lossy(&output.stdout);
+    let mut out = Vec::new();
     for line in text.lines() {
-        let Some(addr) = line.split_whitespace().next() else {
+        let mut fields = line.split_whitespace();
+        let Some(addr) = fields.next() else {
             continue;
         };
-        if !addr.contains(':')
+        // A FAILED/INCOMPLETE entry is a dead attempt, not a client; keeping a
+        // route and proxy entry for it would outlive the client forever.
+        let state = fields.last().unwrap_or("");
+        let usable = matches!(
+            state,
+            "REACHABLE" | "STALE" | "DELAY" | "PROBE" | "PERMANENT"
+        );
+        if !usable
+            || !addr.contains(':')
             || addr.starts_with("fe80")
             || addr.starts_with("ff")
             || addr == "any"
+            || out.iter().any(|held| held == addr)
         {
             continue;
         }
+        out.push(addr.to_string());
+    }
+    out
+}
+
+/// Keep one host route and one proxy-NDP entry per discovered br0 client.
+///
+/// A prefix route on br0 would fight the kernel's own prefix route on
+/// wlan0-vxd (same /64, lower metric wins) and return traffic would leave the
+/// STA interface again; a /128 per client is unambiguous and only covers
+/// addresses that really exist behind the hotspot.
+fn sync_ndp_and_routes() {
+    let current = br0_global_neighbors();
+    let previous: Vec<String> = fs::read_to_string(IPV6_CLIENT_ROUTES_PATH)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect();
+    for old in previous.iter().filter(|old| !current.contains(old)) {
+        let _ = Command::new("ip")
+            .args(["-6", "neigh", "del", "proxy", old, "dev", REPEATER_IFACE])
+            .status();
+        let _ = Command::new("ip")
+            .args(["-6", "route", "del", &format!("{old}/128"), "dev", "br0"])
+            .status();
+    }
+    for addr in &current {
         let _ = Command::new("ip")
             .args(["-6", "neigh", "add", "proxy", addr, "dev", REPEATER_IFACE])
             .status();
+        let _ = Command::new("ip")
+            .args([
+                "-6",
+                "route",
+                "replace",
+                &format!("{addr}/128"),
+                "dev",
+                "br0",
+                "metric",
+                "0",
+            ])
+            .status();
     }
+    if current.is_empty() {
+        let _ = fs::remove_file(IPV6_CLIENT_ROUTES_PATH);
+    } else {
+        let _ = fs::write(IPV6_CLIENT_ROUTES_PATH, format!("{}\n", current.join("\n")));
+    }
+}
+
+fn flush_ipv6_client_routes() {
+    if let Ok(previous) = fs::read_to_string(IPV6_CLIENT_ROUTES_PATH) {
+        for addr in previous.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let _ = Command::new("ip")
+                .args(["-6", "neigh", "del", "proxy", addr, "dev", REPEATER_IFACE])
+                .status();
+            let _ = Command::new("ip")
+                .args(["-6", "route", "del", &format!("{addr}/128"), "dev", "br0"])
+                .status();
+        }
+    }
+    let _ = fs::remove_file(IPV6_CLIENT_ROUTES_PATH);
 }
 
 fn flush_ndp_proxy_entries() {
@@ -583,35 +668,6 @@ fn cleanup_our_radvd() {
     let _ = fs::remove_file(RADVD_CONF_PATH);
 }
 
-fn set_br0_ipv6_route(prefix: Option<&str>) -> bool {
-    let previous = fs::read_to_string(IPV6_ROUTE_PREFIX_PATH)
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-    let mut changed = false;
-    if let Some(next) = prefix {
-        if previous != next {
-            changed = true;
-            if !previous.is_empty() {
-                let _ = Command::new("ip")
-                    .args(["-6", "route", "del", &previous, "dev", "br0"])
-                    .status();
-            }
-        }
-        let _ = Command::new("ip")
-            .args(["-6", "route", "replace", next, "dev", "br0"])
-            .status();
-        let _ = fs::write(IPV6_ROUTE_PREFIX_PATH, next);
-    } else if !previous.is_empty() {
-        changed = true;
-        let _ = Command::new("ip")
-            .args(["-6", "route", "del", &previous, "dev", "br0"])
-            .status();
-        let _ = fs::remove_file(IPV6_ROUTE_PREFIX_PATH);
-    }
-    changed
-}
-
 /// Bridge the repeater's upstream IPv6 prefix to hotspot clients.
 ///
 /// The stock kernel has IPv6 forwarding but no NAT66; clients get SLAAC
@@ -623,6 +679,8 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
     let rcfg = load_repeater_config(cfg);
     if !rcfg.enabled || rcfg.ssid.trim().is_empty() || !get_repeater_status(cfg).connected {
         cleanup_our_radvd();
+        remove_legacy_prefix_route();
+        flush_ipv6_client_routes();
         flush_ndp_proxy_entries();
         return;
     }
@@ -640,20 +698,13 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
         return;
     };
     let entries = parse_if_inet6(&raw);
+    remove_legacy_prefix_route();
     let Some(prefix) = upstream_ipv6_prefix(&entries) else {
         cleanup_our_radvd();
-        set_br0_ipv6_route(None);
         flush_ndp_proxy_entries();
+        flush_ipv6_client_routes();
         return;
     };
-    // The upstream /64 lives on wlan0-vxd only. Without this route packets
-    // returning to a hotspot client are looked up after the egress route and
-    // sent back out wlan0-vxd (or dropped), which is exactly the "client has an
-    // IPv6 address but nothing works" state.
-    let prefix_changed = set_br0_ipv6_route(Some(&prefix));
-    if prefix_changed {
-        flush_ndp_proxy_entries();
-    }
     let rdnss = br0_link_local(&entries);
     let conf = radvd_config(&prefix, rdnss.as_deref());
     let current = fs::read_to_string(RADVD_CONF_PATH).unwrap_or_default();
@@ -679,13 +730,14 @@ pub fn ensure_ipv6_passthrough(cfg: &Config) {
         &format!("/proc/sys/net/ipv6/conf/{REPEATER_IFACE}/proxy_ndp"),
         "1",
     );
-    add_ndp_proxy_entries();
+    sync_ndp_and_routes();
 }
 
 /// Stop the IPv6 repeater pieces when the uplink is disconnected.
 pub fn cleanup_ipv6_passthrough() {
     cleanup_our_radvd();
-    set_br0_ipv6_route(None);
+    remove_legacy_prefix_route();
+    flush_ipv6_client_routes();
     flush_ndp_proxy_entries();
 }
 
